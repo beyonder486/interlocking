@@ -1,0 +1,1589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RailFlags — Live Cloud Telemetry Dashboard</title>
+
+  <!-- Tailwind CSS & Typography -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- MQTT.js over WebSockets -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            rfBg: '#0d1117',
+            rfCard: '#161b22',
+            rfBorder: '#21262d',
+            rfGreen: '#238636',
+            rfRed: '#da3633',
+            rfYellow: '#d29922',
+            rfBlue: '#1f6feb',
+            rfText: '#e6edf3',
+            rfDim: '#8b949e',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Minimal custom styling for scrollbars and smooth SVG state transitions */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0d1117;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #30363d;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #484f58;
+    }
+    .svg-transition {
+      transition: stroke 0.25s ease, fill 0.25s ease, opacity 0.25s ease, filter 0.25s ease;
+    }
+  </style>
+</head>
+<body class="bg-[#0d1117] text-[#e6edf3] font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- ====================================================================== -->
+  <!-- TOP CONNECTION BAR                                                     -->
+  <!-- ====================================================================== -->
+  <header class="bg-[#161b22] border-b border-[#21262d] sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      
+      <!-- Brand & Live Status Pill -->
+      <div class="flex items-center justify-between lg:justify-start gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-md bg-[#1f6feb]/15 border border-[#1f6feb]/40 flex items-center justify-center text-[#58a6ff] font-mono font-bold text-sm">
+            RF
+          </div>
+          <div>
+            <h1 class="text-sm sm:text-base font-bold tracking-tight text-[#e6edf3] leading-tight">
+              RailFlags <span class="text-[#8b949e] font-normal hidden sm:inline">— Live Cloud Telemetry</span>
+            </h1>
+            <p class="text-[11px] font-mono text-[#8b949e]">8-Ch Isolated Input Bus (74HC165 / 74HC138)</p>
+          </div>
+        </div>
+
+        <!-- Status Pill -->
+        <div id="status-pill" class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-mono font-semibold border bg-[#21262d] border-[#30363d] text-[#8b949e]">
+          <span id="status-dot" class="w-2 h-2 rounded-full bg-[#8b949e]"></span>
+          <span id="status-text">DISCONNECTED</span>
+        </div>
+      </div>
+
+      <!-- Broker Controls & Demo Toggle -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex-1 min-w-[200px] sm:w-64">
+          <label for="broker-url" class="sr-only">Broker WSS URL</label>
+          <input
+            id="broker-url"
+            type="text"
+            value="wss://broker.hivemq.com:8884/mqtt"
+            placeholder="wss://broker.hivemq.com:8884/mqtt"
+            class="w-full bg-[#0d1117] border border-[#21262d] focus:border-[#1f6feb] focus:outline-none rounded-md px-2.5 py-1.5 text-xs font-mono text-[#e6edf3] placeholder-[#484f58]"
+          />
+        </div>
+
+        <div class="flex-1 min-w-[160px] sm:w-52">
+          <label for="mqtt-topic" class="sr-only">MQTT Topic</label>
+          <input
+            id="mqtt-topic"
+            type="text"
+            value="railflags/kuet_demo/inputs"
+            placeholder="railflags/kuet_demo/inputs"
+            class="w-full bg-[#0d1117] border border-[#21262d] focus:border-[#1f6feb] focus:outline-none rounded-md px-2.5 py-1.5 text-xs font-mono text-[#e6edf3] placeholder-[#484f58]"
+          />
+        </div>
+
+        <button
+          id="btn-connect"
+          type="button"
+          class="px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#238636] hover:bg-[#2ea043] text-white transition-colors cursor-pointer"
+        >
+          Connect
+        </button>
+
+        <button
+          id="btn-demo"
+          type="button"
+          class="px-3 py-1.5 rounded-md text-xs font-semibold border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] text-[#e6edf3] transition-colors cursor-pointer"
+        >
+          Demo Mode: OFF
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ====================================================================== -->
+  <!-- SAFETY ALERT BANNER (Hidden unless E-Stop pressed or Power Failed)     -->
+  <!-- ====================================================================== -->
+  <div id="alert-banner" class="hidden bg-[#da3633]/20 border-b border-[#da3633] px-4 py-2.5">
+    <div class="max-w-7xl mx-auto flex items-center justify-center gap-3 text-[#ff7b72] font-mono text-xs sm:text-sm font-bold tracking-wide">
+      <span class="inline-block w-2.5 h-2.5 rounded-full bg-[#da3633] animate-ping"></span>
+      <span id="alert-banner-text">SAFETY INTERLOCK TRIPPED — ALL SIGNALS FORCED RED</span>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- MAIN DASHBOARD CONTENT                                                 -->
+  <!-- ====================================================================== -->
+  <main class="max-w-7xl w-full mx-auto px-4 py-5 flex-1 flex flex-col gap-5">
+
+    <!-- 1. TELEMETRY METRICS STRIP -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <!-- Board 0 Bitmask -->
+      <div class="bg-[#161b22] border border-[#21262d] rounded-lg p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-[#8b949e] font-semibold">Board 0 Bitmask (Y0&#772;)</div>
+        <div class="mt-1.5 flex items-baseline justify-between gap-2">
+          <span id="metric-b0-hex" class="text-lg font-mono font-bold text-[#58a6ff]">0xFB</span>
+          <span id="metric-b0-bin" class="text-xs font-mono text-[#e6edf3] bg-[#0d1117] border border-[#21262d] px-2 py-0.5 rounded">0b11111011</span>
+        </div>
+      </div>
+
+      <!-- HIL Loopback (74HC165) -->
+      <div class="bg-[#161b22] border border-[#21262d] rounded-lg p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-[#8b949e] font-semibold">HIL Loopback (74HC165)</div>
+        <div class="mt-1.5 flex items-baseline justify-between gap-2">
+          <span id="metric-hil-status" class="text-lg font-mono font-bold text-[#8b949e]">WAITING</span>
+          <span id="metric-hil-detail" class="text-[11px] font-mono text-[#8b949e]">SIM -- / HW --</span>
+        </div>
+      </div>
+
+      <!-- Packet Sequence # -->
+      <div class="bg-[#161b22] border border-[#21262d] rounded-lg p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-[#8b949e] font-semibold">Packet Seq #</div>
+        <div class="mt-1.5 flex items-baseline justify-between">
+          <span id="metric-seq" class="text-lg font-mono font-bold text-[#e6edf3]">--</span>
+          <span id="metric-source" class="text-[11px] font-mono text-[#8b949e]">IDLE</span>
+        </div>
+      </div>
+
+      <!-- Last Received Time -->
+      <div class="bg-[#161b22] border border-[#21262d] rounded-lg p-3.5">
+        <div class="text-[11px] uppercase tracking-wider text-[#8b949e] font-semibold">Last Received</div>
+        <div class="mt-1.5 flex items-baseline justify-between">
+          <span id="metric-time" class="text-lg font-mono font-bold text-[#e6edf3]">--:--:--</span>
+          <span id="metric-age" class="text-[11px] font-mono text-[#8b949e]">no data</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. LIVE SVG TRACK SCHEMATIC -->
+    <section class="bg-[#161b22] border border-[#21262d] rounded-lg overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-[#21262d] flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-[#e6edf3]">Live Track Interlocking Schematic</h2>
+          <span class="text-[11px] font-mono text-[#8b949e]">(T1–T4 / P1 Turnout / S1–S2 Signals)</span>
+        </div>
+        <div class="flex items-center gap-4 text-[11px] font-mono text-[#8b949e]">
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#238636]"></span> CLEAR</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#da3633]"></span> OCCUPIED</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#d29922]"></span> BLADE / CAUTION</span>
+        </div>
+      </div>
+
+      <div class="p-3 sm:p-4 bg-[#0d1117] overflow-x-auto">
+        <svg id="track-svg" viewBox="0 0 920 265" class="w-full min-w-[660px] h-auto select-none">
+          <defs>
+            <filter id="glow-red" x="-20%" y="-40%" width="140%" height="180%">
+              <feGaussianBlur stdDeviation="4" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <filter id="glow-green" x="-20%" y="-40%" width="140%" height="180%">
+              <feGaussianBlur stdDeviation="3" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+            <filter id="glow-lamp" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="2.5" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          <!-- Background subtle grid -->
+          <g stroke="#161b22" stroke-width="1">
+            <line x1="0" y1="105" x2="920" y2="105" stroke-dasharray="4 6" />
+            <line x1="0" y1="205" x2="920" y2="205" stroke-dasharray="4 6" />
+          </g>
+
+          <!-- Section Occupancy Backplates -->
+          <!-- T1: Track A -->
+          <rect id="bg-t1" x="35" y="83" width="315" height="44" rx="4" fill="#0d2a13" class="svg-transition" />
+          <rect id="bar-t1" x="35" y="83" width="315" height="4" rx="2" fill="#238636" filter="url(#glow-green)" class="svg-transition" />
+
+          <!-- T2: Turnout Throat -->
+          <rect id="bg-t2" x="354" y="83" width="136" height="44" rx="4" fill="#0d2a13" class="svg-transition" />
+          <rect id="bar-t2" x="354" y="83" width="136" height="4" rx="2" fill="#238636" filter="url(#glow-green)" class="svg-transition" />
+
+          <!-- T3: Branch B (Straight) -->
+          <rect id="bg-t3" x="494" y="83" width="390" height="44" rx="4" fill="#0d2a13" class="svg-transition" />
+          <rect id="bar-t3" x="494" y="83" width="390" height="4" rx="2" fill="#238636" filter="url(#glow-green)" class="svg-transition" />
+
+          <!-- T4: Branch C (Diverging) -->
+          <rect id="bg-t4" x="494" y="183" width="390" height="44" rx="4" fill="#0d2a13" class="svg-transition" />
+          <rect id="bar-t4" x="494" y="183" width="390" height="4" rx="2" fill="#238636" filter="url(#glow-green)" class="svg-transition" />
+
+          <!-- Sleepers Group (Populated via JS for clean precision) -->
+          <g id="svg-sleepers" stroke="#30363d" stroke-width="3" stroke-linecap="round"></g>
+
+          <!-- Static Steel Rails -->
+          <g stroke="#8b949e" stroke-width="2.5" fill="none">
+            <!-- Main Straight Line (A -> Throat -> B) -->
+            <line x1="35" y1="97" x2="884" y2="97" />
+            <line x1="35" y1="113" x2="884" y2="113" />
+
+            <!-- Diverging Curve (Throat -> Branch C) -->
+            <path d="M 365 97 C 425 97, 435 197, 495 197" />
+            <path d="M 365 113 C 420 113, 430 213, 495 213" />
+
+            <!-- Branch C Straight Rails -->
+            <line x1="495" y1="197" x2="884" y2="197" />
+            <line x1="495" y1="213" x2="884" y2="213" />
+
+            <!-- Buffer Stops at Track Ends -->
+            <line x1="884" y1="91" x2="884" y2="119" stroke-width="4" stroke="#e6edf3" />
+            <line x1="884" y1="191" x2="884" y2="219" stroke-width="4" stroke="#e6edf3" />
+          </g>
+
+          <!-- Insulated Joint Dividers -->
+          <g stroke="#484f58" stroke-width="1.5" stroke-dasharray="3 3">
+            <line x1="352" y1="75" x2="352" y2="140" />
+            <line x1="492" y1="75" x2="492" y2="235" />
+          </g>
+
+          <!-- Animated Turnout Blade (P1) -->
+          <path
+            id="p1-blade"
+            d="M 365 113 L 435 113"
+            stroke="#d29922"
+            stroke-width="4.5"
+            stroke-linecap="round"
+            fill="none"
+            class="svg-transition"
+          />
+          <!-- P1 Fault Marker (Hidden unless P1 is faulted or moving) -->
+          <g id="p1-fault-icon" class="hidden">
+            <circle cx="365" cy="105" r="10" fill="#da3633" />
+            <text x="365" y="109" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono" font-size="12" font-weight="bold">!</text>
+          </g>
+
+          <!-- Signal S1 (Before Turnout on Track A) -->
+          <g id="signal-s1" transform="translate(305, 82)">
+            <line x1="0" y1="0" x2="0" y2="-58" stroke="#8b949e" stroke-width="2.5" />
+            <rect x="-12" y="-68" width="24" height="52" rx="4" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
+            <circle id="s1-lamp-r" cx="0" cy="-56" r="5.5" fill="#2d333b" class="svg-transition" />
+            <circle id="s1-lamp-y" cx="0" cy="-42" r="5.5" fill="#2d333b" class="svg-transition" />
+            <circle id="s1-lamp-g" cx="0" cy="-28" r="5.5" fill="#2d333b" class="svg-transition" />
+            <text x="0" y="-73" text-anchor="middle" fill="#8b949e" font-family="JetBrains Mono" font-size="11" font-weight="bold">S1</text>
+          </g>
+
+          <!-- Signal S2 (On Branch B) -->
+          <g id="signal-s2" transform="translate(570, 82)">
+            <line x1="0" y1="0" x2="0" y2="-58" stroke="#8b949e" stroke-width="2.5" />
+            <rect x="-12" y="-68" width="24" height="52" rx="4" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
+            <circle id="s2-lamp-r" cx="0" cy="-56" r="5.5" fill="#2d333b" class="svg-transition" />
+            <circle id="s2-lamp-y" cx="0" cy="-42" r="5.5" fill="#2d333b" class="svg-transition" />
+            <circle id="s2-lamp-g" cx="0" cy="-28" r="5.5" fill="#2d333b" class="svg-transition" />
+            <text x="0" y="-73" text-anchor="middle" fill="#8b949e" font-family="JetBrains Mono" font-size="11" font-weight="bold">S2</text>
+          </g>
+
+          <!-- Section Labels -->
+          <g font-family="JetBrains Mono" font-size="11" font-weight="600">
+            <text id="lbl-t1" x="45" y="144" fill="#3fb950">T1 — TRACK A (CLEAR)</text>
+            <text id="lbl-t2" x="358" y="144" fill="#3fb950">T2: CLEAR</text>
+            <text id="lbl-t3" x="502" y="144" fill="#3fb950">T3 — BRANCH B (CLEAR)</text>
+            <text id="lbl-t4" x="502" y="244" fill="#3fb950">T4 — BRANCH C (CLEAR)</text>
+            <text id="lbl-p1-route" x="358" y="162" fill="#d29922" font-size="10">P1: NORMAL (ROUTE B)</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <!-- 3. TWO SIDE-BY-SIDE 8-CHANNEL & INTERLOCKING PANELS -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+
+      <!-- BOARD 0 CARD: Reversed 8-Channel Isolated Inputs (74HC165 / Y0) -->
+      <div class="bg-[#161b22] border border-[#21262d] rounded-lg flex flex-col">
+        <div class="px-4 py-3 border-b border-[#21262d] flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-bold text-[#e6edf3]">Board 0 — 8-Channel Isolated Inputs</h2>
+            <p class="text-[11px] font-mono text-[#8b949e]">74HC165 Shift Register &bull; 74HC138 Y0&#772; &bull; Fail-Safe HIGH = 1</p>
+          </div>
+          <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-[#1f6feb]/15 text-[#58a6ff] border border-[#1f6feb]/30">IN8 &rarr; IN1</span>
+        </div>
+
+        <div id="board0-rows" class="divide-y divide-[#21262d] px-4 py-1 font-mono text-xs flex-1">
+          <!-- Populated dynamically -->
+        </div>
+
+        <!-- Computed Point Proof & Register Footer -->
+        <div class="px-4 py-3 bg-[#0d1117]/60 border-t border-[#21262d] grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-b-lg">
+          <div class="flex items-center justify-between bg-[#161b22] border border-[#21262d] rounded-md px-3 py-2">
+            <span class="text-xs font-mono font-semibold text-[#8b949e]">P1 PROOF</span>
+            <span id="p1-proof-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#238636]/20 text-[#3fb950] border border-[#238636]/40">NORMAL CONFIRMED</span>
+          </div>
+          <div class="flex items-center justify-between bg-[#161b22] border border-[#21262d] rounded-md px-3 py-2">
+            <span class="text-xs font-mono font-semibold text-[#8b949e]">BOARD 0 MASK</span>
+            <span id="board0-footer-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#1f6feb]/15 text-[#58a6ff] border border-[#1f6feb]/30">0xFB &bull; 251</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- INTERLOCKING OUTPUTS & SAFETY CARD (Computed Locally from Board 0) -->
+      <div class="bg-[#161b22] border border-[#21262d] rounded-lg flex flex-col">
+        <div class="px-4 py-3 border-b border-[#21262d] flex items-center justify-between">
+          <div>
+            <h2 class="text-sm font-bold text-[#e6edf3]">Computed Interlocking Outputs &amp; Safety</h2>
+            <p class="text-[11px] font-mono text-[#8b949e]">Computed locally from Board 0 (8-Ch Only)</p>
+          </div>
+          <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-[#1f6feb]/15 text-[#58a6ff] border border-[#1f6feb]/30">OUTPUTS</span>
+        </div>
+
+        <div class="divide-y divide-[#21262d] px-4 py-1 font-mono text-xs flex-1">
+          <div class="py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-[#8b949e] w-9 shrink-0">S1</span>
+              <span id="dot-out-s1" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#da3633]"></span>
+              <span class="text-[#e6edf3] truncate">S1 — Approach A Signal</span>
+            </div>
+            <span id="badge-out-s1" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40">RED</span>
+          </div>
+
+          <div class="py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-[#8b949e] w-9 shrink-0">S2</span>
+              <span id="dot-out-s2" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#da3633]"></span>
+              <span class="text-[#e6edf3] truncate">S2 — Branch B Signal</span>
+            </div>
+            <span id="badge-out-s2" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40">RED</span>
+          </div>
+
+          <div class="py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-[#8b949e] w-9 shrink-0">P1</span>
+              <span id="dot-out-p1" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#238636]"></span>
+              <span class="text-[#e6edf3] truncate">P1 — Turnout Route</span>
+            </div>
+            <span id="badge-out-p1" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#238636]/20 text-[#3fb950] border-[#238636]/40">NORMAL (ROUTE B)</span>
+          </div>
+
+          <div class="py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-[#8b949e] w-9 shrink-0">HIL</span>
+              <span id="dot-out-hil" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#8b949e]"></span>
+              <span class="text-[#e6edf3] truncate">HIL — SIM vs 74HC165</span>
+            </div>
+            <span id="badge-out-hil" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#21262d] text-[#8b949e] border-[#30363d]">IDLE</span>
+          </div>
+
+          <div class="py-2.5 flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-[#8b949e] w-9 shrink-0">WDG</span>
+              <span id="dot-out-wdg" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#da3633]"></span>
+              <span class="text-[#e6edf3] truncate">WDG — 5 s Watchdog</span>
+            </div>
+            <span id="badge-out-wdg" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40">STALE / TIMEOUT</span>
+          </div>
+        </div>
+
+        <!-- Safety Interlock Summary Footer -->
+        <div class="px-4 py-3 bg-[#0d1117]/60 border-t border-[#21262d] grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-b-lg">
+          <div class="flex items-center justify-between bg-[#161b22] border border-[#21262d] rounded-md px-3 py-2">
+            <span class="text-xs font-mono font-semibold text-[#8b949e]">E-STOP (NC) &middot; IN2</span>
+            <span id="estop-summary-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#238636]/20 text-[#3fb950] border border-[#238636]/40">OK / CLOSED</span>
+          </div>
+          <div class="flex items-center justify-between bg-[#161b22] border border-[#21262d] rounded-md px-3 py-2">
+            <span class="text-xs font-mono font-semibold text-[#8b949e]">FIELD POWER &middot; IN1</span>
+            <span id="power-summary-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#238636]/20 text-[#3fb950] border border-[#238636]/40">OK / HEALTHY</span>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- 4. LIVE MQTT PACKET LOG -->
+    <section class="bg-[#161b22] border border-[#21262d] rounded-lg overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-[#21262d] flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-[#e6edf3]">Live MQTT Packet Log</h2>
+          <span class="text-[11px] font-mono text-[#8b949e]">(Last 25 frames)</span>
+        </div>
+        <button
+          id="btn-clear-log"
+          type="button"
+          class="px-2.5 py-1 rounded text-[11px] font-mono font-semibold bg-[#21262d] hover:bg-[#30363d] text-[#8b949e] hover:text-[#e6edf3] border border-[#30363d] transition-colors cursor-pointer"
+        >
+          Clear
+        </button>
+      </div>
+      <div
+        id="packet-log"
+        class="bg-[#0d1117] font-mono text-xs p-3 h-44 overflow-y-auto space-y-1 text-[#8b949e]"
+      >
+        <div class="text-[#484f58] italic">Waiting for MQTT packets or Demo Mode...</div>
+      </div>
+    </section>
+
+    <!-- 5. FIREBASE REALTIME DATABASE — STORED RECORDS -->
+    <section class="bg-[#161b22] border border-[#21262d] rounded-lg overflow-hidden">
+      <div class="px-4 py-2.5 border-b border-[#21262d] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-[#e6edf3]">Firebase Realtime Database &mdash; Stored Records</h2>
+          <span id="fb-status-badge" class="px-2 py-0.5 rounded text-[11px] font-mono font-bold border bg-[#21262d] text-[#8b949e] border-[#30363d]">IDLE</span>
+          <span id="fb-count-label" class="text-[11px] font-mono text-[#8b949e]">0 records</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <label for="fb-db-url" class="sr-only">Firebase Database URL</label>
+          <input
+            id="fb-db-url"
+            type="text"
+            value="https://railway-24a7d-default-rtdb.asia-southeast1.firebasedatabase.app"
+            placeholder="https://your-project-default-rtdb.firebaseio.com"
+            class="flex-1 min-w-[240px] sm:w-80 bg-[#0d1117] border border-[#21262d] focus:border-[#1f6feb] focus:outline-none rounded px-2.5 py-1 text-[11px] font-mono text-[#e6edf3] placeholder-[#484f58]"
+          />
+          <button
+            id="btn-fb-auto"
+            type="button"
+            class="px-2.5 py-1 rounded text-[11px] font-mono font-semibold border border-[#238636]/50 bg-[#238636]/20 text-[#3fb950] transition-colors cursor-pointer"
+          >
+            Auto: ON
+          </button>
+          <button
+            id="btn-fb-refresh"
+            type="button"
+            class="px-2.5 py-1 rounded text-[11px] font-mono font-semibold bg-[#21262d] hover:bg-[#30363d] text-[#e6edf3] border border-[#30363d] transition-colors cursor-pointer"
+          >
+            Refresh
+          </button>
+          <button
+            id="btn-fb-csv"
+            type="button"
+            class="px-2.5 py-1 rounded text-[11px] font-mono font-semibold bg-[#1f6feb]/20 hover:bg-[#1f6feb]/30 text-[#58a6ff] border border-[#1f6feb]/40 transition-colors cursor-pointer"
+          >
+            Export CSV
+          </button>
+        </div>
+      </div>
+
+      <!-- Latest Saved Snapshot Bar (/railflags/live) -->
+      <div id="fb-live-bar" class="bg-[#0d1117]/80 border-b border-[#21262d] px-4 py-2 font-mono text-xs flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="text-[#8b949e] uppercase text-[11px] font-semibold">/railflags/live:</span>
+          <span id="fb-live-time" class="text-[#e6edf3]">Waiting for Firebase...</span>
+          <span id="fb-live-mask" class="text-[#58a6ff]">--</span>
+        </div>
+        <div id="fb-live-outputs" class="flex flex-wrap items-center gap-2 text-[#8b949e]">--</div>
+      </div>
+
+      <!-- History Table (/railflags/history) -->
+      <div class="bg-[#0d1117] max-h-80 overflow-auto">
+        <table class="w-full text-left font-mono text-xs">
+          <thead class="bg-[#161b22]/90 text-[#8b949e] text-[11px] uppercase sticky top-0 border-b border-[#21262d]">
+            <tr>
+              <th class="px-3 py-2 font-semibold whitespace-nowrap">Time</th>
+              <th class="px-3 py-2 font-semibold whitespace-nowrap">Seq</th>
+              <th class="px-3 py-2 font-semibold whitespace-nowrap">Mask / Bits</th>
+              <th class="px-3 py-2 font-semibold whitespace-nowrap">Tracks (T1&ndash;T4)</th>
+              <th class="px-3 py-2 font-semibold whitespace-nowrap">P1</th>
+              <th class="px-3 py-2 font-semibold whitespace-nowrap">Signals (S1 / S2)</th>
+              <th class="px-3 py-2 font-semibold whitespace-nowrap">Safety</th>
+            </tr>
+          </thead>
+          <tbody id="fb-history-body" class="divide-y divide-[#21262d]">
+            <tr>
+              <td colspan="7" class="px-3 py-4 text-center text-[#484f58] italic">Loading Firebase history...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ====================================================================== -->
+  <!-- JAVASCRIPT APPLICATION LOGIC                                           -->
+  <!-- ====================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // ─── CHANNEL DEFINITIONS (Reversed 8-Channel Fail-Safe Mapping) ───────
+      // Bit i maps directly to 74HC165 pin D{i} (IN{i+1}); HIGH (1) = Clear / Confirmed / OK
+      const BOARD0_CHANNELS = [
+        { bit: 7, ch: 'IN8', pin: 'D7', label: 'T1 — Track A Occupancy',        type: 'track' },
+        { bit: 6, ch: 'IN7', pin: 'D6', label: 'T2 — Turnout Throat Occupancy', type: 'track' },
+        { bit: 5, ch: 'IN6', pin: 'D5', label: 'T3 — Branch B Occupancy',       type: 'track' },
+        { bit: 4, ch: 'IN5', pin: 'D4', label: 'T4 — Branch C Occupancy',       type: 'track' },
+        { bit: 3, ch: 'IN4', pin: 'D3', label: 'P1 Normal Contact',             type: 'point' },
+        { bit: 2, ch: 'IN3', pin: 'D2', label: 'P1 Reverse Contact',            type: 'point' },
+        { bit: 1, ch: 'IN2', pin: 'D1', label: 'Emergency Stop (NC)',           type: 'estop' },
+        { bit: 0, ch: 'IN1', pin: 'D0', label: 'Power Healthy (No LED)',        type: 'power' },
+      ];
+
+      const WATCHDOG_TIMEOUT_MS = 5000;
+
+      // ─── APPLICATION STATE ────────────────────────────────────────────────
+      // Default idle: 0b11111011 (0xFB) -> T1-T4 Clear, P1 Normal, E-Stop OK, Power OK
+      const appState = {
+        mask: 0xFB,
+        simMask: null,
+        hilMatch: null,
+        remoteS1: null,
+        remoteS2: null,
+        remoteP1: null,
+        remoteFailsafe: false,
+        seq: null,
+        hasInitialSeq: false,
+        lastSeq: null,
+        linkLive: false,
+        lastReceivedMs: null,
+        connectedAtMs: null,
+        mqttClient: null,
+        connStatus: 'DISCONNECTED', // DISCONNECTED | CONNECTING | LIVE | DEMO MODE | WATCHDOG TIMEOUT
+        demoMode: false,
+        demoTimer: null,
+        demoStep: 0,
+        demoSeq: 0,
+        packetLog: [],
+      };
+
+      // ─── DOM REFERENCES ───────────────────────────────────────────────────
+      const el = {
+        brokerUrl: document.getElementById('broker-url'),
+        mqttTopic: document.getElementById('mqtt-topic'),
+        btnConnect: document.getElementById('btn-connect'),
+        btnDemo: document.getElementById('btn-demo'),
+        statusPill: document.getElementById('status-pill'),
+        statusDot: document.getElementById('status-dot'),
+        statusText: document.getElementById('status-text'),
+        alertBanner: document.getElementById('alert-banner'),
+        alertBannerText: document.getElementById('alert-banner-text'),
+        metricB0Hex: document.getElementById('metric-b0-hex'),
+        metricB0Bin: document.getElementById('metric-b0-bin'),
+        metricHilStatus: document.getElementById('metric-hil-status'),
+        metricHilDetail: document.getElementById('metric-hil-detail'),
+        metricSeq: document.getElementById('metric-seq'),
+        metricSource: document.getElementById('metric-source'),
+        metricTime: document.getElementById('metric-time'),
+        metricAge: document.getElementById('metric-age'),
+        board0Rows: document.getElementById('board0-rows'),
+        p1ProofBadge: document.getElementById('p1-proof-badge'),
+        board0FooterBadge: document.getElementById('board0-footer-badge'),
+        dotOutS1: document.getElementById('dot-out-s1'),
+        badgeOutS1: document.getElementById('badge-out-s1'),
+        dotOutS2: document.getElementById('dot-out-s2'),
+        badgeOutS2: document.getElementById('badge-out-s2'),
+        dotOutP1: document.getElementById('dot-out-p1'),
+        badgeOutP1: document.getElementById('badge-out-p1'),
+        dotOutHil: document.getElementById('dot-out-hil'),
+        badgeOutHil: document.getElementById('badge-out-hil'),
+        dotOutWdg: document.getElementById('dot-out-wdg'),
+        badgeOutWdg: document.getElementById('badge-out-wdg'),
+        estopSummaryBadge: document.getElementById('estop-summary-badge'),
+        powerSummaryBadge: document.getElementById('power-summary-badge'),
+        packetLog: document.getElementById('packet-log'),
+        btnClearLog: document.getElementById('btn-clear-log'),
+        // Firebase Viewer Elements
+        fbStatusBadge: document.getElementById('fb-status-badge'),
+        fbCountLabel: document.getElementById('fb-count-label'),
+        fbDbUrl: document.getElementById('fb-db-url'),
+        btnFbAuto: document.getElementById('btn-fb-auto'),
+        btnFbRefresh: document.getElementById('btn-fb-refresh'),
+        btnFbCsv: document.getElementById('btn-fb-csv'),
+        fbLiveTime: document.getElementById('fb-live-time'),
+        fbLiveMask: document.getElementById('fb-live-mask'),
+        fbLiveOutputs: document.getElementById('fb-live-outputs'),
+        fbHistoryBody: document.getElementById('fb-history-body'),
+        // SVG Elements
+        svgSleepers: document.getElementById('svg-sleepers'),
+        bgT1: document.getElementById('bg-t1'),
+        barT1: document.getElementById('bar-t1'),
+        lblT1: document.getElementById('lbl-t1'),
+        bgT2: document.getElementById('bg-t2'),
+        barT2: document.getElementById('bar-t2'),
+        lblT2: document.getElementById('lbl-t2'),
+        bgT3: document.getElementById('bg-t3'),
+        barT3: document.getElementById('bar-t3'),
+        lblT3: document.getElementById('lbl-t3'),
+        bgT4: document.getElementById('bg-t4'),
+        barT4: document.getElementById('bar-t4'),
+        lblT4: document.getElementById('lbl-t4'),
+        p1Blade: document.getElementById('p1-blade'),
+        p1FaultIcon: document.getElementById('p1-fault-icon'),
+        lblP1Route: document.getElementById('lbl-p1-route'),
+        s1LampR: document.getElementById('s1-lamp-r'),
+        s1LampY: document.getElementById('s1-lamp-y'),
+        s1LampG: document.getElementById('s1-lamp-g'),
+        s2LampR: document.getElementById('s2-lamp-r'),
+        s2LampY: document.getElementById('s2-lamp-y'),
+        s2LampG: document.getElementById('s2-lamp-g'),
+      };
+
+      // ─── INITIALIZE SVG SLEEPERS ──────────────────────────────────────────
+      function initSleepers() {
+        const ns = 'http://www.w3.org/2000/svg';
+        const frag = document.createDocumentFragment();
+        for (let x = 45; x <= 875; x += 18) {
+          const line = document.createElementNS(ns, 'line');
+          line.setAttribute('x1', x);
+          line.setAttribute('y1', 92);
+          line.setAttribute('x2', x);
+          line.setAttribute('y2', 118);
+          frag.appendChild(line);
+        }
+        for (let x = 500; x <= 875; x += 18) {
+          const line = document.createElementNS(ns, 'line');
+          line.setAttribute('x1', x);
+          line.setAttribute('y1', 192);
+          line.setAttribute('x2', x);
+          line.setAttribute('y2', 218);
+          frag.appendChild(line);
+        }
+        el.svgSleepers.appendChild(frag);
+      }
+
+      // ─── INITIALIZE BOARD 0 ROWS ──────────────────────────────────────────
+      function initBoardRows() {
+        BOARD0_CHANNELS.forEach((def) => {
+          const div = document.createElement('div');
+          div.className = 'py-2 flex items-center justify-between gap-2';
+          div.innerHTML = `
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="text-[#8b949e] w-14 shrink-0">${def.ch} <span class="text-[#484f58]">${def.pin}</span></span>
+              <span id="dot-bit-${def.bit}" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#30363d]"></span>
+              <span class="text-[#e6edf3] truncate">${def.label}</span>
+            </div>
+            <span id="badge-bit-${def.bit}" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0">---</span>
+          `;
+          el.board0Rows.appendChild(div);
+        });
+      }
+
+      // ─── FORMATTING & INTERLOCKING HELPERS ────────────────────────────────
+      function toHex8(val) {
+        return '0x' + (val & 0xff).toString(16).toUpperCase().padStart(2, '0');
+      }
+
+      function toBin8(val) {
+        return '0b' + (val & 0xff).toString(2).padStart(8, '0');
+      }
+
+      function toRawBits8(val) {
+        return (val & 0xff).toString(2).padStart(8, '0');
+      }
+
+      function formatTime(date) {
+        return date.toTimeString().split(' ')[0];
+      }
+
+      function computeInterlocking(mask, failsafe) {
+        const powerOk = Boolean((mask >> 0) & 1); // IN1
+        const estopOk = Boolean((mask >> 1) & 1); // IN2
+        const p1Rev   = Boolean((mask >> 2) & 1); // IN3
+        const p1Norm  = Boolean((mask >> 3) & 1); // IN4
+        const t4Clear = Boolean((mask >> 4) & 1); // IN5
+        const t3Clear = Boolean((mask >> 5) & 1); // IN6
+        const t2Clear = Boolean((mask >> 6) & 1); // IN7
+        const t1Clear = Boolean((mask >> 7) & 1); // IN8
+
+        const safe = !failsafe && powerOk && estopOk;
+
+        let p1 = 'moving';
+        if (p1Norm && p1Rev) p1 = 'fault';
+        else if (p1Norm) p1 = 'normal';
+        else if (p1Rev) p1 = 'reverse';
+
+        const p1Valid = p1 === 'normal' || p1 === 'reverse';
+        let s1 = 'green';
+        if (!safe || !t1Clear || !t2Clear || !p1Valid) {
+          s1 = 'red';
+        } else if ((p1 === 'normal' && !t3Clear) || (p1 === 'reverse' && !t4Clear)) {
+          s1 = 'yellow';
+        }
+
+        let s2 = 'green';
+        if (!safe || !t3Clear) {
+          s2 = 'red';
+        } else if (!t2Clear) {
+          s2 = 'yellow';
+        }
+
+        return {
+          s1, s2, p1,
+          powerOk, estopOk,
+          p1Norm, p1Rev,
+          t1Clear, t2Clear, t3Clear, t4Clear,
+        };
+      }
+
+      // ─── STATUS PILL RENDERER ─────────────────────────────────────────────
+      function setConnectionStatus(status) {
+        appState.connStatus = status;
+        el.statusText.textContent = status;
+
+        const styles = {
+          'DISCONNECTED': {
+            pill: 'bg-[#21262d] border-[#30363d] text-[#8b949e]',
+            dot: 'bg-[#8b949e]'
+          },
+          'CONNECTING': {
+            pill: 'bg-[#d29922]/15 border-[#d29922]/40 text-[#e3b341]',
+            dot: 'bg-[#d29922] animate-pulse'
+          },
+          'LIVE': {
+            pill: 'bg-[#238636]/20 border-[#238636]/50 text-[#3fb950]',
+            dot: 'bg-[#3fb950] animate-pulse'
+          },
+          'DEMO MODE': {
+            pill: 'bg-[#1f6feb]/20 border-[#1f6feb]/50 text-[#58a6ff]',
+            dot: 'bg-[#58a6ff] animate-pulse'
+          },
+          'WATCHDOG TIMEOUT': {
+            pill: 'bg-[#da3633]/20 border-[#da3633]/50 text-[#ff7b72]',
+            dot: 'bg-[#da3633] animate-ping'
+          }
+        };
+
+        const s = styles[status] || styles['DISCONNECTED'];
+        el.statusPill.className = `inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-mono font-semibold border ${s.pill}`;
+        el.statusDot.className = `w-2 h-2 rounded-full ${s.dot}`;
+      }
+
+      // ─── MAIN UI RENDERER ─────────────────────────────────────────────────
+      function renderDashboard() {
+        const mask = appState.mask & 0xff;
+        const isFailsafe = appState.demoMode
+          ? Boolean(appState.remoteFailsafe)
+          : (!appState.linkLive || Boolean(appState.remoteFailsafe) || appState.connStatus === 'WATCHDOG TIMEOUT');
+
+        const il = computeInterlocking(mask, isFailsafe);
+        const s1Aspect = (!isFailsafe && appState.remoteS1) ? appState.remoteS1 : il.s1;
+        const s2Aspect = (!isFailsafe && appState.remoteS2) ? appState.remoteS2 : il.s2;
+        const p1Route = appState.remoteP1
+          ? (appState.remoteP1 === 'undetected' ? 'moving' : appState.remoteP1)
+          : il.p1;
+
+        // 1. Telemetry Metrics Strip
+        el.metricB0Hex.textContent = toHex8(mask);
+        el.metricB0Bin.textContent = toBin8(mask);
+        el.board0FooterBadge.textContent = `${toHex8(mask)} \u2022 ${mask}`;
+        el.metricSeq.textContent = appState.seq !== null ? `#${appState.seq}` : '--';
+        el.metricSource.textContent = appState.demoMode
+          ? 'DEMO'
+          : (appState.connStatus === 'LIVE' ? 'MQTT WSS' : appState.connStatus);
+
+        if (appState.simMask !== null && appState.hilMatch !== null) {
+          el.metricHilStatus.textContent = appState.hilMatch ? 'MATCH' : 'MISMATCH';
+          el.metricHilStatus.className = `text-lg font-mono font-bold ${appState.hilMatch ? 'text-[#3fb950]' : 'text-[#ff7b72]'}`;
+          el.metricHilDetail.textContent = `SIM ${toHex8(appState.simMask)} / HW ${toHex8(mask)}`;
+        } else if (appState.connStatus === 'LIVE') {
+          el.metricHilStatus.textContent = 'DIRECT FIELD';
+          el.metricHilStatus.className = 'text-lg font-mono font-bold text-[#3fb950]';
+          el.metricHilDetail.textContent = `HW ${toHex8(mask)}`;
+        } else {
+          el.metricHilStatus.textContent = 'WAITING';
+          el.metricHilStatus.className = 'text-lg font-mono font-bold text-[#8b949e]';
+          el.metricHilDetail.textContent = 'SIM -- / HW --';
+        }
+
+        if (appState.lastReceivedMs) {
+          el.metricTime.textContent = formatTime(new Date(appState.lastReceivedMs));
+        }
+
+        // 2. Alert Banner
+        if (!il.estopOk || !il.powerOk) {
+          el.alertBanner.classList.remove('hidden');
+          if (!il.estopOk && !il.powerOk) {
+            el.alertBannerText.textContent = 'CRITICAL FAULT: EMERGENCY STOP PRESSED (IN2) & FIELD POWER FAILED (IN1) — ALL SIGNALS FORCED RED';
+          } else if (!il.estopOk) {
+            el.alertBannerText.textContent = 'EMERGENCY STOP ACTIVE (IN2 NC OPEN) — TRAINS HALTED & ALL SIGNALS FORCED RED';
+          } else {
+            el.alertBannerText.textContent = 'FIELD POWER SUPPLY UNHEALTHY (IN1 LOW) — FAIL-SAFE SHUTDOWN ACTIVE';
+          }
+        } else if (appState.connStatus === 'WATCHDOG TIMEOUT') {
+          el.alertBanner.classList.remove('hidden');
+          el.alertBannerText.textContent = 'WATCHDOG TIMEOUT (>5s) — LINK LOST, ALL SIGNALS FORCED RED';
+        } else {
+          el.alertBanner.classList.add('hidden');
+        }
+
+        // 3. Board 0 Rows (IN8 down to IN1, Fail-Safe HIGH = 1)
+        BOARD0_CHANNELS.forEach((def) => {
+          const high = Boolean((mask >> def.bit) & 1);
+          const dot = document.getElementById(`dot-bit-${def.bit}`);
+          const badge = document.getElementById(`badge-bit-${def.bit}`);
+          if (!dot || !badge) return;
+
+          if (def.type === 'track') {
+            dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${high ? 'bg-[#238636]' : 'bg-[#da3633]'}`;
+            badge.textContent = high ? '1 \u2022 CLEAR' : '0 \u2022 OCCUPIED';
+            badge.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${
+              high
+                ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
+                : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
+            }`;
+          } else if (def.type === 'point') {
+            dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${high ? 'bg-[#238636]' : 'bg-[#484f58]'}`;
+            badge.textContent = high ? '1 \u2022 CLOSED' : '0 \u2022 OPEN';
+            badge.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${
+              high
+                ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
+                : 'bg-[#21262d] text-[#8b949e] border-[#30363d]'
+            }`;
+          } else if (def.type === 'estop') {
+            dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${high ? 'bg-[#238636]' : 'bg-[#da3633]'}`;
+            badge.textContent = high ? '1 \u2022 OK / CLOSED' : '0 \u2022 PRESSED';
+            badge.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${
+              high
+                ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
+                : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
+            }`;
+          } else if (def.type === 'power') {
+            dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${high ? 'bg-[#238636]' : 'bg-[#da3633]'}`;
+            badge.textContent = high ? '1 \u2022 OK' : '0 \u2022 FAILED';
+            badge.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${
+              high
+                ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
+                : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
+            }`;
+          }
+        });
+
+        // 4. Computed Point Proof (P1) & Right Card Outputs
+        const renderPointProof = (badgeEl, route) => {
+          if (route === 'fault') {
+            badgeEl.textContent = 'FAULT: BOTH HIGH';
+            badgeEl.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#da3633]/20 text-[#ff7b72] border border-[#da3633]/40';
+          } else if (route === 'moving') {
+            badgeEl.textContent = 'MOVING / UNDETECTED';
+            badgeEl.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#d29922]/20 text-[#e3b341] border border-[#d29922]/40';
+          } else if (route === 'normal') {
+            badgeEl.textContent = 'NORMAL CONFIRMED';
+            badgeEl.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#238636]/20 text-[#3fb950] border border-[#238636]/40';
+          } else {
+            badgeEl.textContent = 'REVERSE CONFIRMED';
+            badgeEl.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#238636]/20 text-[#3fb950] border border-[#238636]/40';
+          }
+        };
+        renderPointProof(el.p1ProofBadge, p1Route);
+
+        const setSignalRow = (dotEl, badgeEl, aspect) => {
+          const map = {
+            red:    { dot: 'bg-[#da3633]', badge: 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40', text: 'RED' },
+            yellow: { dot: 'bg-[#d29922]', badge: 'bg-[#d29922]/20 text-[#e3b341] border-[#d29922]/40', text: 'YELLOW' },
+            green:  { dot: 'bg-[#238636]', badge: 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40', text: 'GREEN' },
+          }[aspect] || { dot: 'bg-[#da3633]', badge: 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40', text: 'RED' };
+          dotEl.className = `w-2.5 h-2.5 rounded-full shrink-0 ${map.dot}`;
+          badgeEl.textContent = map.text;
+          badgeEl.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${map.badge}`;
+        };
+        setSignalRow(el.dotOutS1, el.badgeOutS1, s1Aspect);
+        setSignalRow(el.dotOutS2, el.badgeOutS2, s2Aspect);
+
+        if (p1Route === 'normal') {
+          el.dotOutP1.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#238636]';
+          el.badgeOutP1.textContent = 'NORMAL (ROUTE B)';
+          el.badgeOutP1.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#238636]/20 text-[#3fb950] border-[#238636]/40';
+        } else if (p1Route === 'reverse') {
+          el.dotOutP1.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#1f6feb]';
+          el.badgeOutP1.textContent = 'REVERSE (ROUTE C)';
+          el.badgeOutP1.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#1f6feb]/20 text-[#58a6ff] border-[#1f6feb]/40';
+        } else if (p1Route === 'fault') {
+          el.dotOutP1.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#da3633]';
+          el.badgeOutP1.textContent = 'FAULT';
+          el.badgeOutP1.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+        } else {
+          el.dotOutP1.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#d29922]';
+          el.badgeOutP1.textContent = 'UNDETECTED';
+          el.badgeOutP1.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#d29922]/20 text-[#e3b341] border-[#d29922]/40';
+        }
+
+        if (appState.simMask !== null && appState.hilMatch !== null) {
+          el.dotOutHil.className = `w-2.5 h-2.5 rounded-full shrink-0 ${appState.hilMatch ? 'bg-[#238636]' : 'bg-[#da3633]'}`;
+          el.badgeOutHil.textContent = appState.hilMatch ? 'MATCH' : 'MISMATCH';
+          el.badgeOutHil.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${
+            appState.hilMatch
+              ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
+              : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
+          }`;
+        } else if (appState.connStatus === 'LIVE') {
+          el.dotOutHil.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#238636]';
+          el.badgeOutHil.textContent = 'DIRECT FIELD';
+          el.badgeOutHil.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#238636]/20 text-[#3fb950] border-[#238636]/40';
+        } else {
+          el.dotOutHil.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#8b949e]';
+          el.badgeOutHil.textContent = 'IDLE';
+          el.badgeOutHil.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#21262d] text-[#8b949e] border-[#30363d]';
+        }
+
+        if (appState.demoMode) {
+          el.dotOutWdg.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#1f6feb]';
+          el.badgeOutWdg.textContent = 'DEMO';
+          el.badgeOutWdg.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#1f6feb]/20 text-[#58a6ff] border-[#1f6feb]/40';
+        } else if (!isFailsafe && appState.linkLive) {
+          el.dotOutWdg.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#238636]';
+          el.badgeOutWdg.textContent = 'LIVE';
+          el.badgeOutWdg.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#238636]/20 text-[#3fb950] border-[#238636]/40';
+        } else {
+          el.dotOutWdg.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#da3633]';
+          el.badgeOutWdg.textContent = 'STALE / TIMEOUT';
+          el.badgeOutWdg.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+        }
+
+        // Safety Summary Badges
+        el.estopSummaryBadge.textContent = il.estopOk ? 'OK / CLOSED' : 'FAULT / PRESSED';
+        el.estopSummaryBadge.className = `text-[11px] font-mono font-bold px-2 py-0.5 rounded border ${
+          il.estopOk ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40' : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
+        }`;
+
+        el.powerSummaryBadge.textContent = il.powerOk ? 'OK / HEALTHY' : 'FAULT / FAILED';
+        el.powerSummaryBadge.className = `text-[11px] font-mono font-bold px-2 py-0.5 rounded border ${
+          il.powerOk ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40' : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
+        }`;
+
+        // 5. Update SVG Track Sections (Fail-safe: !tClear means OCCUPIED)
+        const updateSection = (bgEl, barEl, lblEl, name, occ, compact = false) => {
+          bgEl.setAttribute('fill', occ ? '#2a0d0d' : '#0d2a13');
+          barEl.setAttribute('fill', occ ? '#da3633' : '#238636');
+          barEl.setAttribute('filter', occ ? 'url(#glow-red)' : 'url(#glow-green)');
+          lblEl.setAttribute('fill', occ ? '#ff7b72' : '#3fb950');
+          lblEl.textContent = compact
+            ? `${name}: ${occ ? 'OCCUPIED' : 'CLEAR'}`
+            : `${name} (${occ ? 'OCCUPIED' : 'CLEAR'})`;
+        };
+
+        updateSection(el.bgT1, el.barT1, el.lblT1, 'T1 — TRACK A', !il.t1Clear);
+        updateSection(el.bgT2, el.barT2, el.lblT2, 'T2', !il.t2Clear, true);
+        updateSection(el.bgT3, el.barT3, el.lblT3, 'T3 — BRANCH B', !il.t3Clear);
+        updateSection(el.bgT4, el.barT4, el.lblT4, 'T4 — BRANCH C', !il.t4Clear);
+
+        // 6. Update SVG Turnout Blade (P1)
+        if (p1Route === 'normal') {
+          el.p1Blade.setAttribute('d', 'M 365 113 L 435 113');
+          el.p1Blade.setAttribute('stroke', '#d29922');
+          el.p1FaultIcon.classList.add('hidden');
+          el.lblP1Route.textContent = 'P1: NORMAL (ROUTE B)';
+          el.lblP1Route.setAttribute('fill', '#d29922');
+        } else if (p1Route === 'reverse') {
+          el.p1Blade.setAttribute('d', 'M 365 97 C 402 97, 420 124, 442 152');
+          el.p1Blade.setAttribute('stroke', '#d29922');
+          el.p1FaultIcon.classList.add('hidden');
+          el.lblP1Route.textContent = 'P1: REVERSE (ROUTE C)';
+          el.lblP1Route.setAttribute('fill', '#58a6ff');
+        } else {
+          el.p1Blade.setAttribute('d', 'M 365 105 L 425 128');
+          el.p1Blade.setAttribute('stroke', '#da3633');
+          el.p1FaultIcon.classList.remove('hidden');
+          el.lblP1Route.textContent = p1Route === 'fault' ? 'P1: FAULT (BOTH HIGH)' : 'P1: MOVING / UNDETECTED';
+          el.lblP1Route.setAttribute('fill', '#ff7b72');
+        }
+
+        // 7. Update SVG Signal Lamps (Computed locally or from ESP32 HIL)
+        const setLamp = (lampEl, lit, hexColor) => {
+          lampEl.setAttribute('fill', lit ? hexColor : '#2d333b');
+          if (lit) {
+            lampEl.setAttribute('filter', 'url(#glow-lamp)');
+          } else {
+            lampEl.removeAttribute('filter');
+          }
+        };
+
+        setLamp(el.s1LampR, s1Aspect === 'red',    '#da3633');
+        setLamp(el.s1LampY, s1Aspect === 'yellow', '#d29922');
+        setLamp(el.s1LampG, s1Aspect === 'green',  '#3fb950');
+
+        setLamp(el.s2LampR, s2Aspect === 'red',    '#da3633');
+        setLamp(el.s2LampY, s2Aspect === 'yellow', '#d29922');
+        setLamp(el.s2LampG, s2Aspect === 'green',  '#3fb950');
+      }
+
+      // ─── PACKET LOG RENDERER ──────────────────────────────────────────────
+      function appendPacketLog(mask, seq, sourceTag, s1, s2, hilTag) {
+        const now = new Date();
+        const entry = {
+          time: formatTime(now) + '.' + String(now.getMilliseconds()).padStart(3, '0'),
+          seq: seq !== null && seq !== undefined ? seq : '--',
+          bitsStr: toRawBits8(mask),
+          hex: toHex8(mask),
+          sourceTag,
+          s1: s1.toUpperCase(),
+          s2: s2.toUpperCase(),
+          hilTag: hilTag || '',
+        };
+
+        appState.packetLog.unshift(entry);
+        if (appState.packetLog.length > 25) {
+          appState.packetLog.pop();
+        }
+
+        el.packetLog.innerHTML = appState.packetLog
+          .map((item) => `
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-[#161b22] pb-1">
+              <span class="text-[#484f58]">[${item.time}]</span>
+              <span class="text-[#58a6ff]">${item.sourceTag}</span>
+              <span class="text-[#e6edf3]">seq=<span class="text-[#e3b341]">${item.seq}</span></span>
+              <span class="text-[#8b949e]">bits=<span class="text-[#3fb950]">${item.bitsStr}</span></span>
+              <span class="text-[#8b949e]">mask=<span class="text-[#e6edf3]">${item.hex}</span></span>
+              <span class="text-[#8b949e]">S1=<span class="text-[#e6edf3]">${item.s1}</span> S2=<span class="text-[#e6edf3]">${item.s2}</span></span>
+              ${item.hilTag ? `<span class="${item.hilTag === 'MATCH' ? 'text-[#3fb950]' : 'text-[#ff7b72]'} font-bold">${item.hilTag}</span>` : ''}
+            </div>
+          `)
+          .join('');
+      }
+
+      // ─── INCOMING PAYLOAD PARSER ──────────────────────────────────────────
+      function handleIncomingPayload(rawString, sourceTag = 'MQTT', isDemo = false) {
+        try {
+          const data = JSON.parse(rawString);
+          let nextMask = null;
+
+          if (typeof data.mask === 'number' && data.mask >= 0 && data.mask <= 255) {
+            nextMask = Math.trunc(data.mask) & 0xff;
+          } else if (typeof data.bits === 'string' && /^[01]{8}$/.test(data.bits)) {
+            nextMask = parseInt(data.bits, 2) & 0xff;
+          } else {
+            return; // Unrecognized schema
+          }
+
+          const incomingSeq = data.seq !== undefined ? Number(data.seq) : null;
+
+          // Stale-retained protection on live MQTT: ignore initial retained seq until seq advances
+          if (!isDemo) {
+            if (!appState.hasInitialSeq) {
+              appState.hasInitialSeq = true;
+              appState.lastSeq = incomingSeq;
+              appState.linkLive = false;
+            } else if (incomingSeq === null || incomingSeq !== appState.lastSeq || appState.linkLive) {
+              appState.lastSeq = incomingSeq;
+              appState.linkLive = true;
+              if (appState.mqttClient && appState.mqttClient.connected) {
+                setConnectionStatus('LIVE');
+              }
+            }
+          } else {
+            appState.linkLive = true;
+          }
+
+          appState.mask = nextMask;
+          appState.seq = incomingSeq !== null ? incomingSeq : (appState.seq === null ? 1 : appState.seq + 1);
+          appState.lastReceivedMs = Date.now();
+          appState.simMask = typeof data.sim_mask === 'number' ? (data.sim_mask & 0xff) : null;
+          appState.hilMatch = typeof data.match === 'boolean' ? data.match : null;
+          appState.remoteS1 = typeof data.s1 === 'string' ? data.s1 : null;
+          appState.remoteS2 = typeof data.s2 === 'string' ? data.s2 : null;
+          appState.remoteP1 = typeof data.p1 === 'string' ? data.p1 : null;
+          appState.remoteFailsafe = Boolean(data.failsafe);
+
+          const isFailsafe = isDemo ? appState.remoteFailsafe : (!appState.linkLive || appState.remoteFailsafe);
+          const il = computeInterlocking(nextMask, isFailsafe);
+          const logS1 = (!isFailsafe && appState.remoteS1) ? appState.remoteS1 : il.s1;
+          const logS2 = (!isFailsafe && appState.remoteS2) ? appState.remoteS2 : il.s2;
+          const hilTag = appState.hilMatch === null ? '' : (appState.hilMatch ? 'MATCH' : 'MISMATCH');
+
+          renderDashboard();
+          appendPacketLog(nextMask, appState.seq, sourceTag, logS1, logS2, hilTag);
+        } catch (err) {
+          console.warn('Ignored malformed MQTT payload:', err);
+        }
+      }
+
+      // ─── MQTT CONNECTION MANAGEMENT ───────────────────────────────────────
+      function disconnectMqtt() {
+        if (appState.mqttClient) {
+          try {
+            appState.mqttClient.end(true);
+          } catch (e) {
+            console.warn('Error closing MQTT client:', e);
+          }
+          appState.mqttClient = null;
+        }
+        appState.connectedAtMs = null;
+        appState.hasInitialSeq = false;
+        appState.lastSeq = null;
+        appState.linkLive = false;
+        el.btnConnect.textContent = 'Connect';
+        el.btnConnect.className = 'px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#238636] hover:bg-[#2ea043] text-white transition-colors cursor-pointer';
+        el.brokerUrl.disabled = false;
+        el.mqttTopic.disabled = false;
+        if (!appState.demoMode) {
+          setConnectionStatus('DISCONNECTED');
+          renderDashboard();
+        }
+      }
+
+      function connectMqtt() {
+        if (appState.demoMode) {
+          stopDemoMode();
+        }
+        const url = el.brokerUrl.value.trim();
+        const topic = el.mqttTopic.value.trim();
+        if (!url || !topic) return;
+
+        disconnectMqtt();
+        setConnectionStatus('CONNECTING');
+        el.btnConnect.textContent = 'Disconnect';
+        el.btnConnect.className = 'px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#da3633] hover:bg-[#f85149] text-white transition-colors cursor-pointer';
+        el.brokerUrl.disabled = true;
+        el.mqttTopic.disabled = true;
+
+        try {
+          const clientId = 'railflags-ui-' + Math.random().toString(16).slice(2, 10);
+          const client = mqtt.connect(url, {
+            clientId,
+            clean: true,
+            keepalive: 30,
+            reconnectPeriod: 1500,
+            connectTimeout: 8000,
+          });
+          appState.mqttClient = client;
+
+          client.on('connect', () => {
+            appState.connectedAtMs = Date.now();
+            appState.hasInitialSeq = false;
+            appState.lastSeq = null;
+            appState.linkLive = false;
+            setConnectionStatus('CONNECTING');
+            client.subscribe(topic, (err) => {
+              if (err) {
+                console.error('MQTT subscribe error:', err);
+              }
+            });
+            renderDashboard();
+          });
+
+          client.on('message', (_topic, payload) => {
+            if (!appState.demoMode) {
+              handleIncomingPayload(payload.toString(), 'MQTT', false);
+            }
+          });
+
+          client.on('reconnect', () => {
+            appState.hasInitialSeq = false;
+            appState.linkLive = false;
+            setConnectionStatus('CONNECTING');
+            renderDashboard();
+          });
+
+          client.on('error', (err) => {
+            console.error('MQTT connection error:', err);
+          });
+
+          client.on('close', () => {
+            if (appState.mqttClient === client && !appState.demoMode) {
+              appState.linkLive = false;
+              setConnectionStatus('DISCONNECTED');
+              renderDashboard();
+            }
+          });
+        } catch (err) {
+          console.error('Failed to initialize MQTT:', err);
+          disconnectMqtt();
+        }
+      }
+
+      // ─── DEMO MODE SIMULATOR (8-Channel Reversed Fail-Safe Masks) ─────────
+      // Bit layout: [7:T1_CLR, 6:T2_CLR, 5:T3_CLR, 4:T4_CLR, 3:P1_N, 2:P1_R, 1:ESTOP_OK, 0:PWR_OK]
+      const DEMO_SEQUENCE = [
+        0b11111011, // 0xFB: Idle clear, P1 Normal (Route B)
+        0b01111011, // 0x7B: Train enters T1
+        0b00111011, // 0x3B: Train spans T1 + T2 (S2 Yellow)
+        0b10011011, // 0x9B: Train spans T2 + T3 (S2 Red)
+        0b11011011, // 0xDB: Train on Branch B (S1 Yellow, S2 Red)
+        0b11110011, // 0xF3: P1 moving / undetected (S1 Red)
+        0b11110111, // 0xF7: P1 Reverse confirmed (Route C)
+        0b01110111, // 0x77: Train enters T1
+        0b00110111, // 0x37: Train spans T1 + T2
+        0b10100111, // 0xA7: Train diverges onto Branch C (T2 + T4)
+        0b11100111, // 0xE7: Train on Branch C (S1 Yellow, S2 Green)
+        0b11111011, // 0xFB: Clear & back to Normal
+      ];
+
+      function startDemoMode() {
+        disconnectMqtt();
+        appState.demoMode = true;
+        appState.demoStep = 0;
+        appState.remoteS1 = null;
+        appState.remoteS2 = null;
+        appState.remoteP1 = null;
+        appState.remoteFailsafe = false;
+        setConnectionStatus('DEMO MODE');
+        el.btnDemo.textContent = 'Demo Mode: ON';
+        el.btnDemo.className = 'px-3 py-1.5 rounded-md text-xs font-semibold border border-[#1f6feb] bg-[#1f6feb]/20 text-[#58a6ff] transition-colors cursor-pointer';
+
+        const tickDemo = () => {
+          const mask = DEMO_SEQUENCE[appState.demoStep];
+          appState.demoSeq += 1;
+          handleIncomingPayload(JSON.stringify({
+            bits: toRawBits8(mask),
+            mask,
+            seq: appState.demoSeq,
+            sim_mask: mask,
+            match: true,
+          }), 'DEMO', true);
+          appState.demoStep = (appState.demoStep + 1) % DEMO_SEQUENCE.length;
+        };
+
+        tickDemo();
+        appState.demoTimer = setInterval(tickDemo, 1100);
+      }
+
+      function stopDemoMode() {
+        appState.demoMode = false;
+        appState.linkLive = false;
+        appState.simMask = null;
+        appState.hilMatch = null;
+        if (appState.demoTimer) {
+          clearInterval(appState.demoTimer);
+          appState.demoTimer = null;
+        }
+        el.btnDemo.textContent = 'Demo Mode: OFF';
+        el.btnDemo.className = 'px-3 py-1.5 rounded-md text-xs font-semibold border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] text-[#e6edf3] transition-colors cursor-pointer';
+        if (!appState.mqttClient) {
+          setConnectionStatus('DISCONNECTED');
+          renderDashboard();
+        }
+      }
+
+      // ─── WATCHDOG & AGE TICKER (500ms, 5 s Watchdog) ──────────────────────
+      setInterval(() => {
+        const now = Date.now();
+        if (appState.lastReceivedMs) {
+          const ageSec = ((now - appState.lastReceivedMs) / 1000).toFixed(1);
+          el.metricAge.textContent = `${ageSec}s ago`;
+        }
+
+        if (!appState.demoMode && appState.mqttClient && appState.mqttClient.connected) {
+          const refTime = appState.linkLive
+            ? (appState.lastReceivedMs || appState.connectedAtMs)
+            : appState.connectedAtMs;
+          if (refTime && (now - refTime) > WATCHDOG_TIMEOUT_MS) {
+            if (appState.linkLive || appState.connStatus !== 'WATCHDOG TIMEOUT') {
+              appState.linkLive = false;
+              setConnectionStatus('WATCHDOG TIMEOUT');
+              renderDashboard();
+            }
+          }
+        }
+      }, 500);
+
+      // ─── EVENT LISTENERS ──────────────────────────────────────────────────
+      el.btnConnect.addEventListener('click', () => {
+        if (appState.mqttClient) {
+          disconnectMqtt();
+        } else {
+          connectMqtt();
+        }
+      });
+
+      el.btnDemo.addEventListener('click', () => {
+        if (appState.demoMode) {
+          stopDemoMode();
+        } else {
+          startDemoMode();
+        }
+      });
+
+      el.btnClearLog.addEventListener('click', () => {
+        appState.packetLog = [];
+        el.packetLog.innerHTML = '<div class="text-[#484f58] italic">Log cleared.</div>';
+      });
+
+      // ─── FIREBASE REALTIME DATABASE VIEWER ────────────────────────────────
+      const fbState = {
+        autoRefresh: true,
+        timer: null,
+        loading: false,
+        historyRows: [],
+      };
+
+      function getFirebaseBaseUrl() {
+        return el.fbDbUrl.value.trim().replace(/\/+$/, '');
+      }
+
+      function setFirebaseStatus(text, tone) {
+        const tones = {
+          green:  'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40',
+          yellow: 'bg-[#d29922]/20 text-[#e3b341] border-[#d29922]/40',
+          red:    'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40',
+          gray:   'bg-[#21262d] text-[#8b949e] border-[#30363d]',
+        };
+        el.fbStatusBadge.textContent = text;
+        el.fbStatusBadge.className = `px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${tones[tone] || tones.gray}`;
+      }
+
+      function formatFirebaseTimestamp(ts) {
+        const num = Number(ts);
+        if (!Number.isFinite(num) || num <= 1e12) {
+          return '--';
+        }
+        const d = new Date(num);
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function aspectPillHtml(label, aspect) {
+        const key = String(aspect || 'red').toLowerCase();
+        const cls = {
+          green:  'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40',
+          yellow: 'bg-[#d29922]/20 text-[#e3b341] border-[#d29922]/40',
+          red:    'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40',
+        }[key] || 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+        return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${cls}">${escapeHtml(label)}:${escapeHtml(key.toUpperCase())}</span>`;
+      }
+
+      function trackPillHtml(name, clear) {
+        const cls = clear
+          ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
+          : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+        return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${cls}" title="${clear ? 'CLEAR' : 'OCCUPIED'}">${escapeHtml(name)}</span>`;
+      }
+
+      function normalizeFirebaseRow(key, raw) {
+        const rec = raw && typeof raw === 'object' ? raw : {};
+        const mask = typeof rec.mask === 'number'
+          ? (Math.trunc(rec.mask) & 0xff)
+          : (typeof rec.bits === 'string' && /^[01]{8}$/.test(rec.bits) ? parseInt(rec.bits, 2) : 0);
+        const inp = rec.inputs && typeof rec.inputs === 'object' ? rec.inputs : {};
+        const out = rec.outputs && typeof rec.outputs === 'object' ? rec.outputs : {};
+
+        const t1Clear = inp.t1_clear !== undefined ? Boolean(inp.t1_clear) : Boolean((mask >> 7) & 1);
+        const t2Clear = inp.t2_clear !== undefined ? Boolean(inp.t2_clear) : Boolean((mask >> 6) & 1);
+        const t3Clear = inp.t3_clear !== undefined ? Boolean(inp.t3_clear) : Boolean((mask >> 5) & 1);
+        const t4Clear = inp.t4_clear !== undefined ? Boolean(inp.t4_clear) : Boolean((mask >> 4) & 1);
+        const p1Normal = inp.p1_normal !== undefined ? Boolean(inp.p1_normal) : Boolean((mask >> 3) & 1);
+        const p1Reverse = inp.p1_reverse !== undefined ? Boolean(inp.p1_reverse) : Boolean((mask >> 2) & 1);
+        const estopOk = inp.estop_ok !== undefined ? Boolean(inp.estop_ok) : Boolean((mask >> 1) & 1);
+        const powerOk = inp.power_ok !== undefined ? Boolean(inp.power_ok) : Boolean((mask >> 0) & 1);
+
+        const il = computeInterlocking(mask, Boolean(rec.failsafe));
+        return {
+          key,
+          timestamp: rec.timestamp,
+          timeStr: formatFirebaseTimestamp(rec.timestamp),
+          seq: rec.seq !== undefined ? rec.seq : '--',
+          mask,
+          maskHex: toHex8(mask),
+          bits: typeof rec.bits === 'string' ? rec.bits : toRawBits8(mask),
+          t1Clear, t2Clear, t3Clear, t4Clear,
+          p1Normal, p1Reverse, estopOk, powerOk,
+          s1: typeof out.s1 === 'string' ? out.s1 : il.s1,
+          s2: typeof out.s2 === 'string' ? out.s2 : il.s2,
+          p1: typeof out.p1 === 'string' ? out.p1 : il.p1,
+        };
+      }
+
+      function renderFirebaseLiveBar(liveData) {
+        if (!liveData || typeof liveData !== 'object') {
+          el.fbLiveTime.textContent = 'No live record yet';
+          el.fbLiveMask.textContent = '--';
+          el.fbLiveOutputs.innerHTML = '<span class="text-[#484f58]">Waiting for ESP32 upload...</span>';
+          return;
+        }
+        const row = normalizeFirebaseRow('live', liveData);
+        el.fbLiveTime.textContent = row.timeStr !== '--' ? row.timeStr : 'Saved (no server timestamp)';
+        el.fbLiveMask.textContent = `${row.maskHex} (${row.bits}) • seq #${row.seq}`;
+        el.fbLiveOutputs.innerHTML = `
+          ${aspectPillHtml('S1', row.s1)}
+          ${aspectPillHtml('S2', row.s2)}
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border bg-[#1f6feb]/20 text-[#58a6ff] border-[#1f6feb]/40">P1:${escapeHtml(row.p1.toUpperCase())}</span>
+        `;
+      }
+
+      function renderFirebaseHistory(rows) {
+        if (!rows.length) {
+          el.fbHistoryBody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-center text-[#8b949e] italic">No records in /railflags/history yet.</td></tr>';
+          return;
+        }
+
+        el.fbHistoryBody.innerHTML = rows.map((r) => {
+          const p1Text = String(r.p1 || 'undetected').toUpperCase();
+          const p1Cls = r.p1 === 'fault'
+            ? 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
+            : (r.p1 === 'normal' || r.p1 === 'reverse'
+              ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
+              : 'bg-[#d29922]/20 text-[#e3b341] border-[#d29922]/40');
+
+          let safetyText = 'OK';
+          let safetyCls = 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40';
+          if (!r.estopOk && !r.powerOk) {
+            safetyText = 'E-STOP + PWR';
+            safetyCls = 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+          } else if (!r.estopOk) {
+            safetyText = 'E-STOP';
+            safetyCls = 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+          } else if (!r.powerOk) {
+            safetyText = 'PWR FAULT';
+            safetyCls = 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+          }
+
+          return `
+            <tr class="hover:bg-[#161b22]/60">
+              <td class="px-3 py-2 text-[#e6edf3] whitespace-nowrap">${escapeHtml(r.timeStr)}</td>
+              <td class="px-3 py-2 text-[#e3b341] whitespace-nowrap">#${escapeHtml(r.seq)}</td>
+              <td class="px-3 py-2 whitespace-nowrap"><span class="text-[#58a6ff] font-semibold">${escapeHtml(r.maskHex)}</span> <span class="text-[#8b949e]">${escapeHtml(r.bits)}</span></td>
+              <td class="px-3 py-2 whitespace-nowrap"><div class="inline-flex items-center gap-1">${trackPillHtml('T1', r.t1Clear)}${trackPillHtml('T2', r.t2Clear)}${trackPillHtml('T3', r.t3Clear)}${trackPillHtml('T4', r.t4Clear)}</div></td>
+              <td class="px-3 py-2 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${p1Cls}">${escapeHtml(p1Text)}</span></td>
+              <td class="px-3 py-2 whitespace-nowrap"><div class="inline-flex items-center gap-1">${aspectPillHtml('S1', r.s1)}${aspectPillHtml('S2', r.s2)}</div></td>
+              <td class="px-3 py-2 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${safetyCls}">${escapeHtml(safetyText)}</span></td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      async function fetchFirebaseData() {
+        if (fbState.loading) return;
+        const baseUrl = getFirebaseBaseUrl();
+        if (!baseUrl) {
+          setFirebaseStatus('NO URL', 'red');
+          el.fbHistoryBody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-center text-[#ff7b72]">Enter a valid Firebase Realtime Database URL above.</td></tr>';
+          return;
+        }
+
+        fbState.loading = true;
+        setFirebaseStatus('LOADING', 'yellow');
+
+        try {
+          const [liveRes, histRes] = await Promise.all([
+            fetch(`${baseUrl}/railflags/live.json`, { cache: 'no-store' }),
+            fetch(`${baseUrl}/railflags/history.json?orderBy=%22$key%22&limitToLast=30`, { cache: 'no-store' }),
+          ]);
+
+          if (liveRes.status === 401 || liveRes.status === 403 || histRes.status === 401 || histRes.status === 403) {
+            setFirebaseStatus('ACCESS DENIED', 'red');
+            el.fbCountLabel.textContent = '0 records';
+            el.fbHistoryBody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-center text-[#ff7b72]">Firebase denied access (401/403) &mdash; check Realtime Database Rules in Firebase Console.</td></tr>';
+            return;
+          }
+
+          if (!liveRes.ok || !histRes.ok) {
+            throw new Error(`HTTP ${liveRes.status}/${histRes.status}`);
+          }
+
+          const [liveData, histData] = await Promise.all([liveRes.json(), histRes.json()]);
+          renderFirebaseLiveBar(liveData);
+
+          const rows = (histData && typeof histData === 'object')
+            ? Object.entries(histData).reverse().map(([key, val]) => normalizeFirebaseRow(key, val))
+            : [];
+
+          fbState.historyRows = rows;
+          renderFirebaseHistory(rows);
+          el.fbCountLabel.textContent = rows.length ? `Latest ${rows.length} record${rows.length === 1 ? '' : 's'}` : '0 records';
+          setFirebaseStatus(rows.length || liveData ? 'SYNCED' : 'EMPTY', rows.length || liveData ? 'green' : 'gray');
+        } catch (err) {
+          console.error('Firebase fetch failed:', err);
+          setFirebaseStatus('ERROR', 'red');
+          el.fbHistoryBody.innerHTML = `<tr><td colspan="7" class="px-3 py-4 text-center text-[#ff7b72]">Failed to reach Firebase: ${escapeHtml(err.message || err)}</td></tr>`;
+        } finally {
+          fbState.loading = false;
+        }
+      }
+
+      function exportFirebaseCsv() {
+        if (!fbState.historyRows.length) return;
+        const headers = [
+          'timestamp', 'seq', 'mask_hex', 'bits',
+          't1_clear', 't2_clear', 't3_clear', 't4_clear',
+          'p1_normal', 'p1_reverse', 'estop_ok', 'power_ok',
+          's1', 's2', 'p1',
+        ];
+        const csvLines = [headers.join(',')];
+        fbState.historyRows.forEach((r) => {
+          const vals = [
+            `"${String(r.timeStr).replace(/"/g, '""')}"`,
+            r.seq, r.maskHex, r.bits,
+            r.t1Clear, r.t2Clear, r.t3Clear, r.t4Clear,
+            r.p1Normal, r.p1Reverse, r.estopOk, r.powerOk,
+            r.s1, r.s2, r.p1,
+          ];
+          csvLines.push(vals.join(','));
+        });
+        const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'railflags_firebase_history.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+
+      function startFirebaseAutoRefresh() {
+        stopFirebaseAutoRefresh();
+        fbState.autoRefresh = true;
+        el.btnFbAuto.textContent = 'Auto: ON';
+        el.btnFbAuto.className = 'px-2.5 py-1 rounded text-[11px] font-mono font-semibold border border-[#238636]/50 bg-[#238636]/20 text-[#3fb950] transition-colors cursor-pointer';
+        fbState.timer = setInterval(fetchFirebaseData, 3000);
+      }
+
+      function stopFirebaseAutoRefresh() {
+        fbState.autoRefresh = false;
+        if (fbState.timer) {
+          clearInterval(fbState.timer);
+          fbState.timer = null;
+        }
+        el.btnFbAuto.textContent = 'Auto: OFF';
+        el.btnFbAuto.className = 'px-2.5 py-1 rounded text-[11px] font-mono font-semibold border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] text-[#8b949e] transition-colors cursor-pointer';
+      }
+
+      el.btnFbRefresh.addEventListener('click', fetchFirebaseData);
+      el.btnFbAuto.addEventListener('click', () => {
+        if (fbState.autoRefresh) {
+          stopFirebaseAutoRefresh();
+        } else {
+          fetchFirebaseData();
+          startFirebaseAutoRefresh();
+        }
+      });
+      el.btnFbCsv.addEventListener('click', exportFirebaseCsv);
+      el.fbDbUrl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          fetchFirebaseData();
+        }
+      });
+
+      // ─── BOOTSTRAP ────────────────────────────────────────────────────────
+      initSleepers();
+      initBoardRows();
+      renderDashboard();
+      fetchFirebaseData();
+      startFirebaseAutoRefresh();
+    })();
+  </script>
+</body>
+</html>

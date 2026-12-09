@@ -3,553 +3,764 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RailFlags — Live Cloud Telemetry Dashboard</title>
-
-  <!-- Tailwind CSS & Typography -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <title>Railway Interlocking Monitor</title>
 
   <!-- MQTT.js over WebSockets -->
   <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
 
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', 'sans-serif'],
-            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
-          },
-          colors: {
-            rfBg: '#0d1117',
-            rfCard: '#161b22',
-            rfBorder: '#21262d',
-            rfGreen: '#238636',
-            rfRed: '#da3633',
-            rfYellow: '#d29922',
-            rfBlue: '#1f6feb',
-            rfText: '#e6edf3',
-            rfDim: '#8b949e',
-          }
-        }
-      }
-    };
-  </script>
-
   <style>
-    /* Minimal custom styling for scrollbars and smooth SVG state transitions */
-    ::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
+    :root {
+      --bg-page: #f3f4f6;
+      --bg-panel: #ffffff;
+      --bg-muted: #f8fafc;
+      --bg-mimic: #14181d;
+      --border: #d1d5db;
+      --border-soft: #e5e7eb;
+      --text-main: #111827;
+      --text-muted: #4b5563;
+      --text-dim: #6b7280;
+      --green-bg: #dcfce7;
+      --green-fg: #166534;
+      --green-bd: #86efac;
+      --red-bg: #fee2e2;
+      --red-fg: #991b1b;
+      --red-bd: #fca5a5;
+      --amber-bg: #fef3c7;
+      --amber-fg: #92400e;
+      --amber-bd: #fcd34d;
+      --blue-bg: #dbeafe;
+      --blue-fg: #1e40af;
+      --blue-bd: #93c5fd;
+      --grey-bg: #e5e7eb;
+      --grey-fg: #4b5563;
+      --grey-bd: #cbd5e1;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: Consolas, "SFMono-Regular", Menlo, Monaco, "Liberation Mono", monospace;
     }
-    ::-webkit-scrollbar-track {
-      background: #0d1117;
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg-page);
+      color: var(--text-main);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
     }
-    ::-webkit-scrollbar-thumb {
-      background: #30363d;
+
+    .mono { font-family: var(--mono); }
+    .hidden { display: none !important; }
+
+    /* Top Toolbar */
+    .topbar {
+      background: #1f2937;
+      color: #f9fafb;
+      border-bottom: 1px solid #111827;
+    }
+    .topbar-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .brand-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+    .brand-sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: #9ca3af;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Buttons & Inputs */
+    .btn {
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 3px;
+      border: 1px solid #4b5563;
+      background: #374151;
+      color: #f9fafb;
+      cursor: pointer;
+    }
+    .btn:hover { background: #4b5563; }
+    .btn-primary {
+      background: #15803d;
+      border-color: #166534;
+      color: #ffffff;
+    }
+    .btn-primary:hover { background: #166534; }
+    .btn-danger {
+      background: #b91c1c;
+      border-color: #991b1b;
+      color: #ffffff;
+    }
+    .btn-danger:hover { background: #991b1b; }
+    .btn-active {
+      background: #1d4ed8;
+      border-color: #1e40af;
+      color: #ffffff;
+    }
+    .btn-light {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      color: var(--text-main);
+    }
+    .btn-light:hover { background: #f3f4f6; }
+    .btn-light-active {
+      background: var(--green-bg);
+      border-color: var(--green-bd);
+      color: var(--green-fg);
+    }
+
+    /* Settings Drawer */
+    .settings-bar {
+      background: #e5e7eb;
+      border-bottom: 1px solid var(--border);
+    }
+    .settings-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 10px 16px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 10px;
+    }
+    .field-group label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .field-group input {
+      width: 100%;
+      padding: 5px 8px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-main);
+      background: #ffffff;
+      border: 1px solid #9ca3af;
       border-radius: 3px;
     }
-    ::-webkit-scrollbar-thumb:hover {
-      background: #484f58;
+    .field-group input:disabled {
+      background: #f3f4f6;
+      color: #6b7280;
     }
-    .svg-transition {
-      transition: stroke 0.25s ease, fill 0.25s ease, opacity 0.25s ease, filter 0.25s ease;
+
+    /* Fault Banner */
+    .fault-banner {
+      background: #b91c1c;
+      color: #ffffff;
+      padding: 7px 16px;
+      text-align: center;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      border-bottom: 1px solid #7f1d1d;
+    }
+
+    /* Page Container */
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 14px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Telemetry Summary Bar */
+    .summary-strip {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    .summary-cell {
+      padding: 9px 12px;
+      border-right: 1px solid var(--border-soft);
+    }
+    .summary-cell:last-child { border-right: none; }
+    .summary-label {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-dim);
+      margin-bottom: 3px;
+    }
+    .summary-val {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .summary-sub {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    @media (max-width: 960px) {
+      .summary-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .summary-cell { border-bottom: 1px solid var(--border-soft); }
+    }
+    @media (max-width: 560px) {
+      .summary-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    /* Panel Card */
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .panel-head {
+      background: var(--bg-muted);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .panel-title {
+      margin: 0;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-main);
+    }
+    .panel-meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+    }
+
+    /* Mimic Schematic Viewport */
+    .mimic-wrap {
+      background: var(--bg-mimic);
+      padding: 12px;
+      overflow-x: auto;
+    }
+    .mimic-svg {
+      display: block;
+      width: 100%;
+      min-width: 680px;
+      height: auto;
+      user-select: none;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+
+    /* Two-column tables */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 960px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    table.data-table th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-dim);
+      background: #fafafa;
+      border-bottom: 1px solid var(--border-soft);
+      padding: 7px 10px;
+      white-space: nowrap;
+    }
+    table.data-table td {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border-soft);
+      vertical-align: middle;
+    }
+    table.data-table tr:last-child td { border-bottom: none; }
+    table.data-table tbody tr:hover { background: #f9fafb; }
+
+    /* Semantic Tags */
+    .tag {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 3px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .tag-green { background: var(--green-bg); color: var(--green-fg); border-color: var(--green-bd); }
+    .tag-red   { background: var(--red-bg);   color: var(--red-fg);   border-color: var(--red-bd); }
+    .tag-amber { background: var(--amber-bg); color: var(--amber-fg); border-color: var(--amber-bd); }
+    .tag-blue  { background: var(--blue-bg);  color: var(--blue-fg);  border-color: var(--blue-bd); }
+    .tag-grey  { background: var(--grey-bg);  color: var(--grey-fg);  border-color: var(--grey-bd); }
+
+    .status-tag-dark {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 3px;
+      border: 1px solid #4b5563;
+      background: #374151;
+      color: #e5e7eb;
+    }
+    .status-online  { background: #14532d; border-color: #16a34a; color: #bbf7d0; }
+    .status-conn    { background: #78350f; border-color: #d97706; color: #fde68a; }
+    .status-sim     { background: #1e3a8a; border-color: #2563eb; color: #bfdbfe; }
+    .status-timeout { background: #7f1d1d; border-color: #dc2626; color: #fecaca; }
+
+    /* Tabs */
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .tab-btn {
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border: 1px solid transparent;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .tab-btn:hover { background: #e5e7eb; }
+    .tab-btn.active {
+      background: #ffffff;
+      color: var(--text-main);
+      border-color: var(--border);
+    }
+
+    .live-strip {
+      background: #f8fafc;
+      border-bottom: 1px solid var(--border-soft);
+      padding: 7px 12px;
+      font-family: var(--mono);
+      font-size: 11px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .scroll-box {
+      max-height: 290px;
+      overflow: auto;
+    }
+    .mqtt-log-list {
+      padding: 8px 12px;
+      font-family: var(--mono);
+      font-size: 11px;
+      background: #fafafa;
+      min-height: 160px;
+    }
+    .mqtt-log-row {
+      padding: 4px 0;
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .chip-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
     }
   </style>
 </head>
-<body class="bg-[#0d1117] text-[#e6edf3] font-sans antialiased min-h-screen flex flex-col">
+<body>
 
-  <!-- ====================================================================== -->
-  <!-- TOP CONNECTION BAR                                                     -->
-  <!-- ====================================================================== -->
-  <header class="bg-[#161b22] border-b border-[#21262d] sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-      
-      <!-- Brand & Live Status Pill -->
-      <div class="flex items-center justify-between lg:justify-start gap-3">
-        <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-md bg-[#1f6feb]/15 border border-[#1f6feb]/40 flex items-center justify-center text-[#58a6ff] font-mono font-bold text-sm">
-            RF
-          </div>
-          <div>
-            <h1 class="text-sm sm:text-base font-bold tracking-tight text-[#e6edf3] leading-tight">
-              RailFlags <span class="text-[#8b949e] font-normal hidden sm:inline">— Live Cloud Telemetry</span>
-            </h1>
-            <p class="text-[11px] font-mono text-[#8b949e]">8-Ch Isolated Input Bus (74HC165 / 74HC138)</p>
-          </div>
-        </div>
-
-        <!-- Status Pill -->
-        <div id="status-pill" class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-mono font-semibold border bg-[#21262d] border-[#30363d] text-[#8b949e]">
-          <span id="status-dot" class="w-2 h-2 rounded-full bg-[#8b949e]"></span>
-          <span id="status-text">DISCONNECTED</span>
-        </div>
+  <!-- TOP TOOLBAR -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <h1 class="brand-title">Railway Interlocking Monitor</h1>
+        <span class="brand-sub">8-Ch Input Bus (74HC165 / 74HC138)</span>
+        <span id="status-pill" class="status-tag-dark">OFFLINE</span>
       </div>
 
-      <!-- Broker Controls & Demo Toggle -->
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="flex-1 min-w-[200px] sm:w-64">
-          <label for="broker-url" class="sr-only">Broker WSS URL</label>
-          <input
-            id="broker-url"
-            type="text"
-            value="wss://broker.hivemq.com:8884/mqtt"
-            placeholder="wss://broker.hivemq.com:8884/mqtt"
-            class="w-full bg-[#0d1117] border border-[#21262d] focus:border-[#1f6feb] focus:outline-none rounded-md px-2.5 py-1.5 text-xs font-mono text-[#e6edf3] placeholder-[#484f58]"
-          />
-        </div>
-
-        <div class="flex-1 min-w-[160px] sm:w-52">
-          <label for="mqtt-topic" class="sr-only">MQTT Topic</label>
-          <input
-            id="mqtt-topic"
-            type="text"
-            value="railflags/kuet_demo/inputs"
-            placeholder="railflags/kuet_demo/inputs"
-            class="w-full bg-[#0d1117] border border-[#21262d] focus:border-[#1f6feb] focus:outline-none rounded-md px-2.5 py-1.5 text-xs font-mono text-[#e6edf3] placeholder-[#484f58]"
-          />
-        </div>
-
-        <button
-          id="btn-connect"
-          type="button"
-          class="px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#238636] hover:bg-[#2ea043] text-white transition-colors cursor-pointer"
-        >
-          Connect
-        </button>
-
-        <button
-          id="btn-demo"
-          type="button"
-          class="px-3 py-1.5 rounded-md text-xs font-semibold border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] text-[#e6edf3] transition-colors cursor-pointer"
-        >
-          Demo Mode: OFF
-        </button>
+      <div class="toolbar-actions">
+        <button id="btn-connect" type="button" class="btn btn-primary">Connect</button>
+        <button id="btn-demo" type="button" class="btn">Simulate: OFF</button>
+        <button id="btn-toggle-settings" type="button" class="btn">Connection Settings</button>
       </div>
     </div>
   </header>
 
-  <!-- ====================================================================== -->
-  <!-- SAFETY ALERT BANNER (Hidden unless E-Stop pressed or Power Failed)     -->
-  <!-- ====================================================================== -->
-  <div id="alert-banner" class="hidden bg-[#da3633]/20 border-b border-[#da3633] px-4 py-2.5">
-    <div class="max-w-7xl mx-auto flex items-center justify-center gap-3 text-[#ff7b72] font-mono text-xs sm:text-sm font-bold tracking-wide">
-      <span class="inline-block w-2.5 h-2.5 rounded-full bg-[#da3633] animate-ping"></span>
-      <span id="alert-banner-text">SAFETY INTERLOCK TRIPPED — ALL SIGNALS FORCED RED</span>
+  <!-- COLLAPSIBLE CONNECTION SETTINGS -->
+  <div id="settings-drawer" class="settings-bar hidden">
+    <div class="settings-inner">
+      <div class="field-group">
+        <label for="broker-url">MQTT Broker (WSS)</label>
+        <input id="broker-url" type="text" value="wss://broker.hivemq.com:8884/mqtt" />
+      </div>
+      <div class="field-group">
+        <label for="mqtt-topic">MQTT Topic</label>
+        <input id="mqtt-topic" type="text" value="railway/kuet_demo/inputs" />
+      </div>
+      <div class="field-group">
+        <label for="fb-db-url">Firebase Realtime Database URL</label>
+        <input id="fb-db-url" type="text" value="https://railway-24a7d-default-rtdb.asia-southeast1.firebasedatabase.app" />
+      </div>
     </div>
   </div>
 
-  <!-- ====================================================================== -->
-  <!-- MAIN DASHBOARD CONTENT                                                 -->
-  <!-- ====================================================================== -->
-  <main class="max-w-7xl w-full mx-auto px-4 py-5 flex-1 flex flex-col gap-5">
+  <!-- FAULT BANNER -->
+  <div id="alert-banner" class="fault-banner hidden">
+    <span id="alert-banner-text">INTERLOCK TRIPPED — ALL SIGNALS RED</span>
+  </div>
 
-    <!-- 1. TELEMETRY METRICS STRIP -->
-    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-      <!-- Board 0 Bitmask -->
-      <div class="bg-[#161b22] border border-[#21262d] rounded-lg p-3.5">
-        <div class="text-[11px] uppercase tracking-wider text-[#8b949e] font-semibold">Board 0 Bitmask (Y0&#772;)</div>
-        <div class="mt-1.5 flex items-baseline justify-between gap-2">
-          <span id="metric-b0-hex" class="text-lg font-mono font-bold text-[#58a6ff]">0xFB</span>
-          <span id="metric-b0-bin" class="text-xs font-mono text-[#e6edf3] bg-[#0d1117] border border-[#21262d] px-2 py-0.5 rounded">0b11111011</span>
-        </div>
+  <!-- MAIN CONTENT -->
+  <main class="container">
+
+    <!-- 1. COMPACT TELEMETRY SUMMARY BAR -->
+    <section class="summary-strip">
+      <div class="summary-cell">
+        <div class="summary-label">Board 0 (Y0&#772;)</div>
+        <div class="summary-val"><span id="metric-b0-hex">0xFB</span> <span id="metric-b0-bin" class="summary-sub">0b11111011</span></div>
       </div>
-
-      <!-- HIL Loopback (74HC165) -->
-      <div class="bg-[#161b22] border border-[#21262d] rounded-lg p-3.5">
-        <div class="text-[11px] uppercase tracking-wider text-[#8b949e] font-semibold">HIL Loopback (74HC165)</div>
-        <div class="mt-1.5 flex items-baseline justify-between gap-2">
-          <span id="metric-hil-status" class="text-lg font-mono font-bold text-[#8b949e]">WAITING</span>
-          <span id="metric-hil-detail" class="text-[11px] font-mono text-[#8b949e]">SIM -- / HW --</span>
-        </div>
+      <div class="summary-cell">
+        <div class="summary-label">Input Link</div>
+        <div class="summary-val" id="metric-hil-status">WAITING</div>
+        <div class="summary-sub" id="metric-hil-detail">HW --</div>
       </div>
-
-      <!-- Packet Sequence # -->
-      <div class="bg-[#161b22] border border-[#21262d] rounded-lg p-3.5">
-        <div class="text-[11px] uppercase tracking-wider text-[#8b949e] font-semibold">Packet Seq #</div>
-        <div class="mt-1.5 flex items-baseline justify-between">
-          <span id="metric-seq" class="text-lg font-mono font-bold text-[#e6edf3]">--</span>
-          <span id="metric-source" class="text-[11px] font-mono text-[#8b949e]">IDLE</span>
-        </div>
+      <div class="summary-cell">
+        <div class="summary-label">Frame Seq</div>
+        <div class="summary-val" id="metric-seq">--</div>
+        <div class="summary-sub" id="metric-source">IDLE</div>
       </div>
-
-      <!-- Last Received Time -->
-      <div class="bg-[#161b22] border border-[#21262d] rounded-lg p-3.5">
-        <div class="text-[11px] uppercase tracking-wider text-[#8b949e] font-semibold">Last Received</div>
-        <div class="mt-1.5 flex items-baseline justify-between">
-          <span id="metric-time" class="text-lg font-mono font-bold text-[#e6edf3]">--:--:--</span>
-          <span id="metric-age" class="text-[11px] font-mono text-[#8b949e]">no data</span>
-        </div>
+      <div class="summary-cell">
+        <div class="summary-label">Last Packet</div>
+        <div class="summary-val" id="metric-time">--:--:--</div>
+        <div class="summary-sub" id="metric-age">no data</div>
+      </div>
+      <div class="summary-cell">
+        <div class="summary-label">E-Stop (IN2)</div>
+        <div class="summary-val" id="estop-summary-badge">CLOSED</div>
+      </div>
+      <div class="summary-cell">
+        <div class="summary-label">Field Power (IN1)</div>
+        <div class="summary-val" id="power-summary-badge">OK</div>
       </div>
     </section>
 
-    <!-- 2. LIVE SVG TRACK SCHEMATIC -->
-    <section class="bg-[#161b22] border border-[#21262d] rounded-lg overflow-hidden">
-      <div class="px-4 py-2.5 border-b border-[#21262d] flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-[#e6edf3]">Live Track Interlocking Schematic</h2>
-          <span class="text-[11px] font-mono text-[#8b949e]">(T1–T4 / P1 Turnout / S1–S2 Signals)</span>
+    <!-- 2. TRACK MIMIC SCHEMATIC -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2 class="panel-title">Track Mimic Schematic</h2>
         </div>
-        <div class="flex items-center gap-4 text-[11px] font-mono text-[#8b949e]">
-          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#238636]"></span> CLEAR</span>
-          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#da3633]"></span> OCCUPIED</span>
-          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-[#d29922]"></span> BLADE / CAUTION</span>
+        <div class="legend">
+          <span class="legend-item"><span class="swatch" style="background:#16a34a;"></span> Clear</span>
+          <span class="legend-item"><span class="swatch" style="background:#dc2626;"></span> Occupied</span>
+          <span class="legend-item"><span class="swatch" style="background:#64748b;"></span> Unmonitored (T2)</span>
+          <span class="legend-item"><span class="swatch" style="background:#d97706;"></span> Point Blade / Caution</span>
         </div>
       </div>
 
-      <div class="p-3 sm:p-4 bg-[#0d1117] overflow-x-auto">
-        <svg id="track-svg" viewBox="0 0 920 265" class="w-full min-w-[660px] h-auto select-none">
-          <defs>
-            <filter id="glow-red" x="-20%" y="-40%" width="140%" height="180%">
-              <feGaussianBlur stdDeviation="4" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <filter id="glow-green" x="-20%" y="-40%" width="140%" height="180%">
-              <feGaussianBlur stdDeviation="3" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-            <filter id="glow-lamp" x="-50%" y="-50%" width="200%" height="200%">
-              <feGaussianBlur stdDeviation="2.5" result="blur" />
-              <feMerge>
-                <feMergeNode in="blur" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </defs>
-
-          <!-- Background subtle grid -->
-          <g stroke="#161b22" stroke-width="1">
-            <line x1="0" y1="105" x2="920" y2="105" stroke-dasharray="4 6" />
-            <line x1="0" y1="205" x2="920" y2="205" stroke-dasharray="4 6" />
+      <div class="mimic-wrap">
+        <svg id="track-svg" viewBox="0 0 920 250" class="mimic-svg">
+          <g stroke="#1f252d" stroke-width="1">
+            <line x1="0" y1="100" x2="920" y2="100" stroke-dasharray="4 6" />
+            <line x1="0" y1="195" x2="920" y2="195" stroke-dasharray="4 6" />
           </g>
 
-          <!-- Section Occupancy Backplates -->
-          <!-- T1: Track A -->
-          <rect id="bg-t1" x="35" y="83" width="315" height="44" rx="4" fill="#0d2a13" class="svg-transition" />
-          <rect id="bar-t1" x="35" y="83" width="315" height="4" rx="2" fill="#238636" filter="url(#glow-green)" class="svg-transition" />
+          <!-- T1: Approach A -->
+          <rect id="bg-t1" x="35" y="78" width="315" height="44" rx="2" fill="#102a1a" />
+          <rect id="bar-t1" x="35" y="78" width="315" height="4" fill="#16a34a" />
 
-          <!-- T2: Turnout Throat -->
-          <rect id="bg-t2" x="354" y="83" width="136" height="44" rx="4" fill="#0d2a13" class="svg-transition" />
-          <rect id="bar-t2" x="354" y="83" width="136" height="4" rx="2" fill="#238636" filter="url(#glow-green)" class="svg-transition" />
+          <!-- T2: Turnout Throat (Permanently Unmonitored / Grey) -->
+          <rect id="bg-t2" x="354" y="78" width="136" height="44" rx="2" fill="#20262e" />
+          <rect id="bar-t2" x="354" y="78" width="136" height="4" fill="#64748b" />
 
-          <!-- T3: Branch B (Straight) -->
-          <rect id="bg-t3" x="494" y="83" width="390" height="44" rx="4" fill="#0d2a13" class="svg-transition" />
-          <rect id="bar-t3" x="494" y="83" width="390" height="4" rx="2" fill="#238636" filter="url(#glow-green)" class="svg-transition" />
+          <!-- T3: Branch B -->
+          <rect id="bg-t3" x="494" y="78" width="390" height="44" rx="2" fill="#102a1a" />
+          <rect id="bar-t3" x="494" y="78" width="390" height="4" fill="#16a34a" />
 
-          <!-- T4: Branch C (Diverging) -->
-          <rect id="bg-t4" x="494" y="183" width="390" height="44" rx="4" fill="#0d2a13" class="svg-transition" />
-          <rect id="bar-t4" x="494" y="183" width="390" height="4" rx="2" fill="#238636" filter="url(#glow-green)" class="svg-transition" />
+          <!-- T4: Branch C -->
+          <rect id="bg-t4" x="494" y="173" width="390" height="44" rx="2" fill="#102a1a" />
+          <rect id="bar-t4" x="494" y="173" width="390" height="4" fill="#16a34a" />
 
-          <!-- Sleepers Group (Populated via JS for clean precision) -->
-          <g id="svg-sleepers" stroke="#30363d" stroke-width="3" stroke-linecap="round"></g>
+          <!-- Sleepers -->
+          <g id="svg-sleepers" stroke="#36404a" stroke-width="2.5"></g>
 
-          <!-- Static Steel Rails -->
-          <g stroke="#8b949e" stroke-width="2.5" fill="none">
-            <!-- Main Straight Line (A -> Throat -> B) -->
-            <line x1="35" y1="97" x2="884" y2="97" />
-            <line x1="35" y1="113" x2="884" y2="113" />
-
-            <!-- Diverging Curve (Throat -> Branch C) -->
-            <path d="M 365 97 C 425 97, 435 197, 495 197" />
-            <path d="M 365 113 C 420 113, 430 213, 495 213" />
-
-            <!-- Branch C Straight Rails -->
-            <line x1="495" y1="197" x2="884" y2="197" />
-            <line x1="495" y1="213" x2="884" y2="213" />
-
-            <!-- Buffer Stops at Track Ends -->
-            <line x1="884" y1="91" x2="884" y2="119" stroke-width="4" stroke="#e6edf3" />
-            <line x1="884" y1="191" x2="884" y2="219" stroke-width="4" stroke="#e6edf3" />
+          <!-- Rails -->
+          <g stroke="#9ca3af" stroke-width="2.5" fill="none">
+            <line x1="35" y1="92" x2="884" y2="92" />
+            <line x1="35" y1="108" x2="884" y2="108" />
+            <path d="M 365 92 C 425 92, 435 187, 495 187" />
+            <path d="M 365 108 C 420 108, 430 203, 495 203" />
+            <line x1="495" y1="187" x2="884" y2="187" />
+            <line x1="495" y1="203" x2="884" y2="203" />
+            <line x1="884" y1="86" x2="884" y2="114" stroke-width="4" stroke="#e5e7eb" />
+            <line x1="884" y1="181" x2="884" y2="209" stroke-width="4" stroke="#e5e7eb" />
           </g>
 
-          <!-- Insulated Joint Dividers -->
-          <g stroke="#484f58" stroke-width="1.5" stroke-dasharray="3 3">
-            <line x1="352" y1="75" x2="352" y2="140" />
-            <line x1="492" y1="75" x2="492" y2="235" />
+          <!-- Joint Dividers -->
+          <g stroke="#4b5563" stroke-width="1.5" stroke-dasharray="3 3">
+            <line x1="352" y1="70" x2="352" y2="136" />
+            <line x1="492" y1="70" x2="492" y2="225" />
           </g>
 
-          <!-- Animated Turnout Blade (P1) -->
-          <path
-            id="p1-blade"
-            d="M 365 113 L 435 113"
-            stroke="#d29922"
-            stroke-width="4.5"
-            stroke-linecap="round"
-            fill="none"
-            class="svg-transition"
-          />
-          <!-- P1 Fault Marker (Hidden unless P1 is faulted or moving) -->
+          <!-- P1 Point Blade -->
+          <path id="p1-blade" d="M 365 108 L 435 108" stroke="#d97706" stroke-width="4.5" stroke-linecap="round" fill="none" />
           <g id="p1-fault-icon" class="hidden">
-            <circle cx="365" cy="105" r="10" fill="#da3633" />
-            <text x="365" y="109" text-anchor="middle" fill="#ffffff" font-family="JetBrains Mono" font-size="12" font-weight="bold">!</text>
+            <circle cx="365" cy="100" r="10" fill="#dc2626" />
+            <text x="365" y="104" text-anchor="middle" fill="#ffffff" font-family="Consolas, monospace" font-size="12" font-weight="bold">!</text>
           </g>
 
-          <!-- Signal S1 (Before Turnout on Track A) -->
-          <g id="signal-s1" transform="translate(305, 82)">
-            <line x1="0" y1="0" x2="0" y2="-58" stroke="#8b949e" stroke-width="2.5" />
-            <rect x="-12" y="-68" width="24" height="52" rx="4" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
-            <circle id="s1-lamp-r" cx="0" cy="-56" r="5.5" fill="#2d333b" class="svg-transition" />
-            <circle id="s1-lamp-y" cx="0" cy="-42" r="5.5" fill="#2d333b" class="svg-transition" />
-            <circle id="s1-lamp-g" cx="0" cy="-28" r="5.5" fill="#2d333b" class="svg-transition" />
-            <text x="0" y="-73" text-anchor="middle" fill="#8b949e" font-family="JetBrains Mono" font-size="11" font-weight="bold">S1</text>
+          <!-- Signal S1 -->
+          <g id="signal-s1" transform="translate(305, 77)">
+            <line x1="0" y1="0" x2="0" y2="-56" stroke="#9ca3af" stroke-width="2.5" />
+            <rect x="-12" y="-66" width="24" height="50" rx="3" fill="#1b2129" stroke="#4b5563" stroke-width="1.5" />
+            <circle id="s1-lamp-r" cx="0" cy="-54" r="5.5" fill="#2d343e" />
+            <circle id="s1-lamp-y" cx="0" cy="-41" r="5.5" fill="#2d343e" />
+            <circle id="s1-lamp-g" cx="0" cy="-28" r="5.5" fill="#2d343e" />
+            <text x="0" y="-71" text-anchor="middle" fill="#cbd5e1" font-family="Consolas, monospace" font-size="11" font-weight="bold">S1</text>
           </g>
 
-          <!-- Signal S2 (On Branch B) -->
-          <g id="signal-s2" transform="translate(570, 82)">
-            <line x1="0" y1="0" x2="0" y2="-58" stroke="#8b949e" stroke-width="2.5" />
-            <rect x="-12" y="-68" width="24" height="52" rx="4" fill="#161b22" stroke="#30363d" stroke-width="1.5" />
-            <circle id="s2-lamp-r" cx="0" cy="-56" r="5.5" fill="#2d333b" class="svg-transition" />
-            <circle id="s2-lamp-y" cx="0" cy="-42" r="5.5" fill="#2d333b" class="svg-transition" />
-            <circle id="s2-lamp-g" cx="0" cy="-28" r="5.5" fill="#2d333b" class="svg-transition" />
-            <text x="0" y="-73" text-anchor="middle" fill="#8b949e" font-family="JetBrains Mono" font-size="11" font-weight="bold">S2</text>
+          <!-- Signal S2 -->
+          <g id="signal-s2" transform="translate(570, 77)">
+            <line x1="0" y1="0" x2="0" y2="-56" stroke="#9ca3af" stroke-width="2.5" />
+            <rect x="-12" y="-66" width="24" height="50" rx="3" fill="#1b2129" stroke="#4b5563" stroke-width="1.5" />
+            <circle id="s2-lamp-r" cx="0" cy="-54" r="5.5" fill="#2d343e" />
+            <circle id="s2-lamp-y" cx="0" cy="-41" r="5.5" fill="#2d343e" />
+            <circle id="s2-lamp-g" cx="0" cy="-28" r="5.5" fill="#2d343e" />
+            <text x="0" y="-71" text-anchor="middle" fill="#cbd5e1" font-family="Consolas, monospace" font-size="11" font-weight="bold">S2</text>
           </g>
 
-          <!-- Section Labels -->
-          <g font-family="JetBrains Mono" font-size="11" font-weight="600">
-            <text id="lbl-t1" x="45" y="144" fill="#3fb950">T1 — TRACK A (CLEAR)</text>
-            <text id="lbl-t2" x="358" y="144" fill="#3fb950">T2: CLEAR</text>
-            <text id="lbl-t3" x="502" y="144" fill="#3fb950">T3 — BRANCH B (CLEAR)</text>
-            <text id="lbl-t4" x="502" y="244" fill="#3fb950">T4 — BRANCH C (CLEAR)</text>
-            <text id="lbl-p1-route" x="358" y="162" fill="#d29922" font-size="10">P1: NORMAL (ROUTE B)</text>
+          <!-- Track & Route Labels -->
+          <g font-family="Consolas, monospace" font-size="11" font-weight="600">
+            <text id="lbl-t1" x="45" y="139" fill="#4ade80">T1 — TRACK A (CLEAR)</text>
+            <text id="lbl-t2" x="358" y="139" fill="#94a3b8">T2: UNMONITORED</text>
+            <text id="lbl-t3" x="502" y="139" fill="#4ade80">T3 — BRANCH B (CLEAR)</text>
+            <text id="lbl-t4" x="502" y="234" fill="#4ade80">T4 — BRANCH C (CLEAR)</text>
+            <text id="lbl-p1-route" x="358" y="157" fill="#fbbf24" font-size="10">P1: NORMAL (ROUTE B)</text>
           </g>
         </svg>
       </div>
     </section>
 
-    <!-- 3. TWO SIDE-BY-SIDE 8-CHANNEL & INTERLOCKING PANELS -->
-    <section class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-
-      <!-- BOARD 0 CARD: Reversed 8-Channel Isolated Inputs (74HC165 / Y0) -->
-      <div class="bg-[#161b22] border border-[#21262d] rounded-lg flex flex-col">
-        <div class="px-4 py-3 border-b border-[#21262d] flex items-center justify-between">
-          <div>
-            <h2 class="text-sm font-bold text-[#e6edf3]">Board 0 — 8-Channel Isolated Inputs</h2>
-            <p class="text-[11px] font-mono text-[#8b949e]">74HC165 Shift Register &bull; 74HC138 Y0&#772; &bull; Fail-Safe HIGH = 1</p>
-          </div>
-          <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-[#1f6feb]/15 text-[#58a6ff] border border-[#1f6feb]/30">IN8 &rarr; IN1</span>
+    <!-- 3. INPUT BUS & OUTPUT TABLES -->
+    <section class="grid-2">
+      <!-- Board 0 Input Bus -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Board 0 Input Bus (74HC165)</h2>
+          <span class="panel-meta">Fail-Safe HIGH = 1 &bull; <span id="board0-footer-badge">0xFB</span></span>
         </div>
-
-        <div id="board0-rows" class="divide-y divide-[#21262d] px-4 py-1 font-mono text-xs flex-1">
-          <!-- Populated dynamically -->
-        </div>
-
-        <!-- Computed Point Proof & Register Footer -->
-        <div class="px-4 py-3 bg-[#0d1117]/60 border-t border-[#21262d] grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-b-lg">
-          <div class="flex items-center justify-between bg-[#161b22] border border-[#21262d] rounded-md px-3 py-2">
-            <span class="text-xs font-mono font-semibold text-[#8b949e]">P1 PROOF</span>
-            <span id="p1-proof-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#238636]/20 text-[#3fb950] border border-[#238636]/40">NORMAL CONFIRMED</span>
-          </div>
-          <div class="flex items-center justify-between bg-[#161b22] border border-[#21262d] rounded-md px-3 py-2">
-            <span class="text-xs font-mono font-semibold text-[#8b949e]">BOARD 0 MASK</span>
-            <span id="board0-footer-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#1f6feb]/15 text-[#58a6ff] border border-[#1f6feb]/30">0xFB &bull; 251</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- INTERLOCKING OUTPUTS & SAFETY CARD (Computed Locally from Board 0) -->
-      <div class="bg-[#161b22] border border-[#21262d] rounded-lg flex flex-col">
-        <div class="px-4 py-3 border-b border-[#21262d] flex items-center justify-between">
-          <div>
-            <h2 class="text-sm font-bold text-[#e6edf3]">Computed Interlocking Outputs &amp; Safety</h2>
-            <p class="text-[11px] font-mono text-[#8b949e]">Computed locally from Board 0 (8-Ch Only)</p>
-          </div>
-          <span class="px-2 py-0.5 rounded text-[11px] font-mono bg-[#1f6feb]/15 text-[#58a6ff] border border-[#1f6feb]/30">OUTPUTS</span>
-        </div>
-
-        <div class="divide-y divide-[#21262d] px-4 py-1 font-mono text-xs flex-1">
-          <div class="py-2.5 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="text-[#8b949e] w-9 shrink-0">S1</span>
-              <span id="dot-out-s1" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#da3633]"></span>
-              <span class="text-[#e6edf3] truncate">S1 — Approach A Signal</span>
-            </div>
-            <span id="badge-out-s1" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40">RED</span>
-          </div>
-
-          <div class="py-2.5 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="text-[#8b949e] w-9 shrink-0">S2</span>
-              <span id="dot-out-s2" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#da3633]"></span>
-              <span class="text-[#e6edf3] truncate">S2 — Branch B Signal</span>
-            </div>
-            <span id="badge-out-s2" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40">RED</span>
-          </div>
-
-          <div class="py-2.5 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="text-[#8b949e] w-9 shrink-0">P1</span>
-              <span id="dot-out-p1" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#238636]"></span>
-              <span class="text-[#e6edf3] truncate">P1 — Turnout Route</span>
-            </div>
-            <span id="badge-out-p1" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#238636]/20 text-[#3fb950] border-[#238636]/40">NORMAL (ROUTE B)</span>
-          </div>
-
-          <div class="py-2.5 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="text-[#8b949e] w-9 shrink-0">HIL</span>
-              <span id="dot-out-hil" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#8b949e]"></span>
-              <span class="text-[#e6edf3] truncate">HIL — SIM vs 74HC165</span>
-            </div>
-            <span id="badge-out-hil" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#21262d] text-[#8b949e] border-[#30363d]">IDLE</span>
-          </div>
-
-          <div class="py-2.5 flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="text-[#8b949e] w-9 shrink-0">WDG</span>
-              <span id="dot-out-wdg" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#da3633]"></span>
-              <span class="text-[#e6edf3] truncate">WDG — 5 s Watchdog</span>
-            </div>
-            <span id="badge-out-wdg" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40">STALE / TIMEOUT</span>
-          </div>
-        </div>
-
-        <!-- Safety Interlock Summary Footer -->
-        <div class="px-4 py-3 bg-[#0d1117]/60 border-t border-[#21262d] grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-b-lg">
-          <div class="flex items-center justify-between bg-[#161b22] border border-[#21262d] rounded-md px-3 py-2">
-            <span class="text-xs font-mono font-semibold text-[#8b949e]">E-STOP (NC) &middot; IN2</span>
-            <span id="estop-summary-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#238636]/20 text-[#3fb950] border border-[#238636]/40">OK / CLOSED</span>
-          </div>
-          <div class="flex items-center justify-between bg-[#161b22] border border-[#21262d] rounded-md px-3 py-2">
-            <span class="text-xs font-mono font-semibold text-[#8b949e]">FIELD POWER &middot; IN1</span>
-            <span id="power-summary-badge" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#238636]/20 text-[#3fb950] border border-[#238636]/40">OK / HEALTHY</span>
-          </div>
-        </div>
-      </div>
-
-    </section>
-
-    <!-- 4. LIVE MQTT PACKET LOG -->
-    <section class="bg-[#161b22] border border-[#21262d] rounded-lg overflow-hidden">
-      <div class="px-4 py-2.5 border-b border-[#21262d] flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-[#e6edf3]">Live MQTT Packet Log</h2>
-          <span class="text-[11px] font-mono text-[#8b949e]">(Last 25 frames)</span>
-        </div>
-        <button
-          id="btn-clear-log"
-          type="button"
-          class="px-2.5 py-1 rounded text-[11px] font-mono font-semibold bg-[#21262d] hover:bg-[#30363d] text-[#8b949e] hover:text-[#e6edf3] border border-[#30363d] transition-colors cursor-pointer"
-        >
-          Clear
-        </button>
-      </div>
-      <div
-        id="packet-log"
-        class="bg-[#0d1117] font-mono text-xs p-3 h-44 overflow-y-auto space-y-1 text-[#8b949e]"
-      >
-        <div class="text-[#484f58] italic">Waiting for MQTT packets or Demo Mode...</div>
-      </div>
-    </section>
-
-    <!-- 5. FIREBASE REALTIME DATABASE — STORED RECORDS -->
-    <section class="bg-[#161b22] border border-[#21262d] rounded-lg overflow-hidden">
-      <div class="px-4 py-2.5 border-b border-[#21262d] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-xs font-semibold uppercase tracking-wider text-[#e6edf3]">Firebase Realtime Database &mdash; Stored Records</h2>
-          <span id="fb-status-badge" class="px-2 py-0.5 rounded text-[11px] font-mono font-bold border bg-[#21262d] text-[#8b949e] border-[#30363d]">IDLE</span>
-          <span id="fb-count-label" class="text-[11px] font-mono text-[#8b949e]">0 records</span>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <label for="fb-db-url" class="sr-only">Firebase Database URL</label>
-          <input
-            id="fb-db-url"
-            type="text"
-            value="https://railway-24a7d-default-rtdb.asia-southeast1.firebasedatabase.app"
-            placeholder="https://your-project-default-rtdb.firebaseio.com"
-            class="flex-1 min-w-[240px] sm:w-80 bg-[#0d1117] border border-[#21262d] focus:border-[#1f6feb] focus:outline-none rounded px-2.5 py-1 text-[11px] font-mono text-[#e6edf3] placeholder-[#484f58]"
-          />
-          <button
-            id="btn-fb-auto"
-            type="button"
-            class="px-2.5 py-1 rounded text-[11px] font-mono font-semibold border border-[#238636]/50 bg-[#238636]/20 text-[#3fb950] transition-colors cursor-pointer"
-          >
-            Auto: ON
-          </button>
-          <button
-            id="btn-fb-refresh"
-            type="button"
-            class="px-2.5 py-1 rounded text-[11px] font-mono font-semibold bg-[#21262d] hover:bg-[#30363d] text-[#e6edf3] border border-[#30363d] transition-colors cursor-pointer"
-          >
-            Refresh
-          </button>
-          <button
-            id="btn-fb-csv"
-            type="button"
-            class="px-2.5 py-1 rounded text-[11px] font-mono font-semibold bg-[#1f6feb]/20 hover:bg-[#1f6feb]/30 text-[#58a6ff] border border-[#1f6feb]/40 transition-colors cursor-pointer"
-          >
-            Export CSV
-          </button>
-        </div>
-      </div>
-
-      <!-- Latest Saved Snapshot Bar (/railflags/live) -->
-      <div id="fb-live-bar" class="bg-[#0d1117]/80 border-b border-[#21262d] px-4 py-2 font-mono text-xs flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span class="text-[#8b949e] uppercase text-[11px] font-semibold">/railflags/live:</span>
-          <span id="fb-live-time" class="text-[#e6edf3]">Waiting for Firebase...</span>
-          <span id="fb-live-mask" class="text-[#58a6ff]">--</span>
-        </div>
-        <div id="fb-live-outputs" class="flex flex-wrap items-center gap-2 text-[#8b949e]">--</div>
-      </div>
-
-      <!-- History Table (/railflags/history) -->
-      <div class="bg-[#0d1117] max-h-80 overflow-auto">
-        <table class="w-full text-left font-mono text-xs">
-          <thead class="bg-[#161b22]/90 text-[#8b949e] text-[11px] uppercase sticky top-0 border-b border-[#21262d]">
+        <table class="data-table">
+          <thead>
             <tr>
-              <th class="px-3 py-2 font-semibold whitespace-nowrap">Time</th>
-              <th class="px-3 py-2 font-semibold whitespace-nowrap">Seq</th>
-              <th class="px-3 py-2 font-semibold whitespace-nowrap">Mask / Bits</th>
-              <th class="px-3 py-2 font-semibold whitespace-nowrap">Tracks (T1&ndash;T4)</th>
-              <th class="px-3 py-2 font-semibold whitespace-nowrap">P1</th>
-              <th class="px-3 py-2 font-semibold whitespace-nowrap">Signals (S1 / S2)</th>
-              <th class="px-3 py-2 font-semibold whitespace-nowrap">Safety</th>
+              <th>Ch</th>
+              <th>Pin</th>
+              <th>Signal</th>
+              <th>Bit</th>
+              <th>Status</th>
             </tr>
           </thead>
-          <tbody id="fb-history-body" class="divide-y divide-[#21262d]">
+          <tbody id="board0-rows"></tbody>
+        </table>
+      </div>
+
+      <!-- Computed Interlocking Outputs -->
+      <div class="panel">
+        <div class="panel-head">
+          <h2 class="panel-title">Interlocking Outputs &amp; Diagnostics</h2>
+          <span class="panel-meta">Local Logic (8-Ch)</span>
+        </div>
+        <table class="data-table">
+          <thead>
             <tr>
-              <td colspan="7" class="px-3 py-4 text-center text-[#484f58] italic">Loading Firebase history...</td>
+              <th>Item</th>
+              <th>Description</th>
+              <th>State</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="mono"><strong>S1</strong></td>
+              <td>Approach A Signal</td>
+              <td><span id="badge-out-s1" class="tag tag-red">RED</span></td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>S2</strong></td>
+              <td>Branch B Signal</td>
+              <td><span id="badge-out-s2" class="tag tag-red">RED</span></td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>P1</strong></td>
+              <td>Turnout Route</td>
+              <td><span id="badge-out-p1" class="tag tag-green">NORMAL (ROUTE B)</span></td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>P1-PR</strong></td>
+              <td>Point Contact Proof</td>
+              <td><span id="p1-proof-badge" class="tag tag-green">NORMAL CONFIRMED</span></td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>LINK</strong></td>
+              <td>Input Source</td>
+              <td><span id="badge-out-hil" class="tag tag-grey">IDLE</span></td>
+            </tr>
+            <tr>
+              <td class="mono"><strong>WDG</strong></td>
+              <td>5 s Telemetry Watchdog</td>
+              <td><span id="badge-out-wdg" class="tag tag-red">OFFLINE</span></td>
             </tr>
           </tbody>
         </table>
       </div>
     </section>
 
+    <!-- 4. TABBED DATA PANEL (FIREBASE DATABASE / LIVE MQTT LOG) -->
+    <section class="panel">
+      <div class="panel-head">
+        <div class="tab-bar">
+          <button id="tab-firebase" type="button" class="tab-btn active">Firebase Database</button>
+          <button id="tab-mqtt" type="button" class="tab-btn">MQTT Frames (25)</button>
+        </div>
+
+        <div id="fb-controls" class="toolbar-actions">
+          <span id="fb-status-badge" class="tag tag-grey">IDLE</span>
+          <span id="fb-count-label" class="panel-meta">0 records</span>
+          <button id="btn-fb-auto" type="button" class="btn btn-light btn-light-active">Auto (3s): ON</button>
+          <button id="btn-fb-refresh" type="button" class="btn btn-light">Refresh</button>
+          <button id="btn-fb-csv" type="button" class="btn btn-light">Export CSV</button>
+        </div>
+
+        <div id="mqtt-controls" class="toolbar-actions hidden">
+          <button id="btn-clear-log" type="button" class="btn btn-light">Clear Log</button>
+        </div>
+      </div>
+
+      <!-- Firebase Tab View -->
+      <div id="view-firebase">
+        <div class="live-strip">
+          <div>
+            <strong>/railway/live:</strong>
+            <span id="fb-live-time">Waiting for Firebase...</span>
+            <span id="fb-live-mask" class="mono" style="margin-left:8px;color:#1d4ed8;">--</span>
+          </div>
+          <div id="fb-live-outputs" class="chip-group">--</div>
+        </div>
+
+        <div class="scroll-box">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Seq</th>
+                <th>Mask / Bits</th>
+                <th>Tracks (T1, T2 Grey, T3, T4)</th>
+                <th>P1</th>
+                <th>Signals</th>
+                <th>Safety</th>
+              </tr>
+            </thead>
+            <tbody id="fb-history-body">
+              <tr>
+                <td colspan="7" style="text-align:center;color:#6b7280;padding:16px;">Loading Firebase history...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- MQTT Frames Tab View -->
+      <div id="view-mqtt" class="hidden">
+        <div id="packet-log" class="scroll-box mqtt-log-list">
+          <div style="color:#6b7280;">Waiting for MQTT frames or Simulation...</div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
-  <!-- ====================================================================== -->
-  <!-- JAVASCRIPT APPLICATION LOGIC                                           -->
-  <!-- ====================================================================== -->
   <script>
     (function () {
       'use strict';
 
-      // ─── CHANNEL DEFINITIONS (Reversed 8-Channel Fail-Safe Mapping) ───────
-      // Bit i maps directly to 74HC165 pin D{i} (IN{i+1}); HIGH (1) = Clear / Confirmed / OK
+      // Reversed 8-channel fail-safe bit mapping (HIGH = 1 = Clear / Confirmed / OK)
+      // T2 (IN7, bit 6) is intentionally unmonitored on the UI and kept grey.
       const BOARD0_CHANNELS = [
-        { bit: 7, ch: 'IN8', pin: 'D7', label: 'T1 — Track A Occupancy',        type: 'track' },
-        { bit: 6, ch: 'IN7', pin: 'D6', label: 'T2 — Turnout Throat Occupancy', type: 'track' },
-        { bit: 5, ch: 'IN6', pin: 'D5', label: 'T3 — Branch B Occupancy',       type: 'track' },
-        { bit: 4, ch: 'IN5', pin: 'D4', label: 'T4 — Branch C Occupancy',       type: 'track' },
-        { bit: 3, ch: 'IN4', pin: 'D3', label: 'P1 Normal Contact',             type: 'point' },
-        { bit: 2, ch: 'IN3', pin: 'D2', label: 'P1 Reverse Contact',            type: 'point' },
-        { bit: 1, ch: 'IN2', pin: 'D1', label: 'Emergency Stop (NC)',           type: 'estop' },
-        { bit: 0, ch: 'IN1', pin: 'D0', label: 'Power Healthy (No LED)',        type: 'power' },
+        { bit: 7, ch: 'IN8', pin: 'D7', label: 'T1 — Track A',        type: 'track' },
+        { bit: 6, ch: 'IN7', pin: 'D6', label: 'T2 — Turnout Throat', type: 'unmonitored' },
+        { bit: 5, ch: 'IN6', pin: 'D5', label: 'T3 — Branch B',       type: 'track' },
+        { bit: 4, ch: 'IN5', pin: 'D4', label: 'T4 — Branch C',       type: 'track' },
+        { bit: 3, ch: 'IN4', pin: 'D3', label: 'P1 Normal Contact',   type: 'point' },
+        { bit: 2, ch: 'IN3', pin: 'D2', label: 'P1 Reverse Contact',  type: 'point' },
+        { bit: 1, ch: 'IN2', pin: 'D1', label: 'Emergency Stop (NC)', type: 'estop' },
+        { bit: 0, ch: 'IN1', pin: 'D0', label: 'Power Supply',        type: 'power' },
       ];
 
       const WATCHDOG_TIMEOUT_MS = 5000;
 
-      // ─── APPLICATION STATE ────────────────────────────────────────────────
-      // Default idle: 0b11111011 (0xFB) -> T1-T4 Clear, P1 Normal, E-Stop OK, Power OK
       const appState = {
         mask: 0xFB,
         simMask: null,
@@ -565,7 +776,7 @@
         lastReceivedMs: null,
         connectedAtMs: null,
         mqttClient: null,
-        connStatus: 'DISCONNECTED', // DISCONNECTED | CONNECTING | LIVE | DEMO MODE | WATCHDOG TIMEOUT
+        connStatus: 'OFFLINE', // OFFLINE | CONNECTING | ONLINE | SIMULATION | TIMEOUT
         demoMode: false,
         demoTimer: null,
         demoStep: 0,
@@ -573,15 +784,22 @@
         packetLog: [],
       };
 
-      // ─── DOM REFERENCES ───────────────────────────────────────────────────
+      const fbState = {
+        autoRefresh: true,
+        timer: null,
+        loading: false,
+        historyRows: [],
+      };
+
       const el = {
         brokerUrl: document.getElementById('broker-url'),
         mqttTopic: document.getElementById('mqtt-topic'),
+        fbDbUrl: document.getElementById('fb-db-url'),
         btnConnect: document.getElementById('btn-connect'),
         btnDemo: document.getElementById('btn-demo'),
+        btnToggleSettings: document.getElementById('btn-toggle-settings'),
+        settingsDrawer: document.getElementById('settings-drawer'),
         statusPill: document.getElementById('status-pill'),
-        statusDot: document.getElementById('status-dot'),
-        statusText: document.getElementById('status-text'),
         alertBanner: document.getElementById('alert-banner'),
         alertBannerText: document.getElementById('alert-banner-text'),
         metricB0Hex: document.getElementById('metric-b0-hex'),
@@ -592,27 +810,27 @@
         metricSource: document.getElementById('metric-source'),
         metricTime: document.getElementById('metric-time'),
         metricAge: document.getElementById('metric-age'),
-        board0Rows: document.getElementById('board0-rows'),
-        p1ProofBadge: document.getElementById('p1-proof-badge'),
-        board0FooterBadge: document.getElementById('board0-footer-badge'),
-        dotOutS1: document.getElementById('dot-out-s1'),
-        badgeOutS1: document.getElementById('badge-out-s1'),
-        dotOutS2: document.getElementById('dot-out-s2'),
-        badgeOutS2: document.getElementById('badge-out-s2'),
-        dotOutP1: document.getElementById('dot-out-p1'),
-        badgeOutP1: document.getElementById('badge-out-p1'),
-        dotOutHil: document.getElementById('dot-out-hil'),
-        badgeOutHil: document.getElementById('badge-out-hil'),
-        dotOutWdg: document.getElementById('dot-out-wdg'),
-        badgeOutWdg: document.getElementById('badge-out-wdg'),
         estopSummaryBadge: document.getElementById('estop-summary-badge'),
         powerSummaryBadge: document.getElementById('power-summary-badge'),
+        board0Rows: document.getElementById('board0-rows'),
+        board0FooterBadge: document.getElementById('board0-footer-badge'),
+        p1ProofBadge: document.getElementById('p1-proof-badge'),
+        badgeOutS1: document.getElementById('badge-out-s1'),
+        badgeOutS2: document.getElementById('badge-out-s2'),
+        badgeOutP1: document.getElementById('badge-out-p1'),
+        badgeOutHil: document.getElementById('badge-out-hil'),
+        badgeOutWdg: document.getElementById('badge-out-wdg'),
+        // Tabs & logs
+        tabFirebase: document.getElementById('tab-firebase'),
+        tabMqtt: document.getElementById('tab-mqtt'),
+        viewFirebase: document.getElementById('view-firebase'),
+        viewMqtt: document.getElementById('view-mqtt'),
+        fbControls: document.getElementById('fb-controls'),
+        mqttControls: document.getElementById('mqtt-controls'),
         packetLog: document.getElementById('packet-log'),
         btnClearLog: document.getElementById('btn-clear-log'),
-        // Firebase Viewer Elements
         fbStatusBadge: document.getElementById('fb-status-badge'),
         fbCountLabel: document.getElementById('fb-count-label'),
-        fbDbUrl: document.getElementById('fb-db-url'),
         btnFbAuto: document.getElementById('btn-fb-auto'),
         btnFbRefresh: document.getElementById('btn-fb-refresh'),
         btnFbCsv: document.getElementById('btn-fb-csv'),
@@ -620,14 +838,11 @@
         fbLiveMask: document.getElementById('fb-live-mask'),
         fbLiveOutputs: document.getElementById('fb-live-outputs'),
         fbHistoryBody: document.getElementById('fb-history-body'),
-        // SVG Elements
+        // SVG
         svgSleepers: document.getElementById('svg-sleepers'),
         bgT1: document.getElementById('bg-t1'),
         barT1: document.getElementById('bar-t1'),
         lblT1: document.getElementById('lbl-t1'),
-        bgT2: document.getElementById('bg-t2'),
-        barT2: document.getElementById('bar-t2'),
-        lblT2: document.getElementById('lbl-t2'),
         bgT3: document.getElementById('bg-t3'),
         barT3: document.getElementById('bar-t3'),
         lblT3: document.getElementById('lbl-t3'),
@@ -645,47 +860,42 @@
         s2LampG: document.getElementById('s2-lamp-g'),
       };
 
-      // ─── INITIALIZE SVG SLEEPERS ──────────────────────────────────────────
       function initSleepers() {
         const ns = 'http://www.w3.org/2000/svg';
         const frag = document.createDocumentFragment();
         for (let x = 45; x <= 875; x += 18) {
           const line = document.createElementNS(ns, 'line');
           line.setAttribute('x1', x);
-          line.setAttribute('y1', 92);
+          line.setAttribute('y1', 87);
           line.setAttribute('x2', x);
-          line.setAttribute('y2', 118);
+          line.setAttribute('y2', 113);
           frag.appendChild(line);
         }
         for (let x = 500; x <= 875; x += 18) {
           const line = document.createElementNS(ns, 'line');
           line.setAttribute('x1', x);
-          line.setAttribute('y1', 192);
+          line.setAttribute('y1', 182);
           line.setAttribute('x2', x);
-          line.setAttribute('y2', 218);
+          line.setAttribute('y2', 208);
           frag.appendChild(line);
         }
         el.svgSleepers.appendChild(frag);
       }
 
-      // ─── INITIALIZE BOARD 0 ROWS ──────────────────────────────────────────
       function initBoardRows() {
         BOARD0_CHANNELS.forEach((def) => {
-          const div = document.createElement('div');
-          div.className = 'py-2 flex items-center justify-between gap-2';
-          div.innerHTML = `
-            <div class="flex items-center gap-2.5 min-w-0">
-              <span class="text-[#8b949e] w-14 shrink-0">${def.ch} <span class="text-[#484f58]">${def.pin}</span></span>
-              <span id="dot-bit-${def.bit}" class="w-2.5 h-2.5 rounded-full shrink-0 bg-[#30363d]"></span>
-              <span class="text-[#e6edf3] truncate">${def.label}</span>
-            </div>
-            <span id="badge-bit-${def.bit}" class="px-2 py-0.5 rounded text-[11px] font-bold border shrink-0">---</span>
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td class="mono"><strong>${def.ch}</strong></td>
+            <td class="mono" style="color:#6b7280;">${def.pin}</td>
+            <td>${def.label}</td>
+            <td id="bit-cell-${def.bit}" class="mono">${def.type === 'unmonitored' ? '—' : '-'}</td>
+            <td><span id="badge-bit-${def.bit}" class="tag tag-grey">${def.type === 'unmonitored' ? 'UNMONITORED' : '---'}</span></td>
           `;
-          el.board0Rows.appendChild(div);
+          el.board0Rows.appendChild(tr);
         });
       }
 
-      // ─── FORMATTING & INTERLOCKING HELPERS ────────────────────────────────
       function toHex8(val) {
         return '0x' + (val & 0xff).toString(16).toUpperCase().padStart(2, '0');
       }
@@ -702,6 +912,14 @@
         return date.toTimeString().split(' ')[0];
       }
 
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
       function computeInterlocking(mask, failsafe) {
         const powerOk = Boolean((mask >> 0) & 1); // IN1
         const estopOk = Boolean((mask >> 1) & 1); // IN2
@@ -709,7 +927,7 @@
         const p1Norm  = Boolean((mask >> 3) & 1); // IN4
         const t4Clear = Boolean((mask >> 4) & 1); // IN5
         const t3Clear = Boolean((mask >> 5) & 1); // IN6
-        const t2Clear = Boolean((mask >> 6) & 1); // IN7
+        const t2Clear = true;                     // IN7 (T2): unmonitored / excluded from occupancy
         const t1Clear = Boolean((mask >> 7) & 1); // IN8
 
         const safe = !failsafe && powerOk && estopOk;
@@ -730,8 +948,6 @@
         let s2 = 'green';
         if (!safe || !t3Clear) {
           s2 = 'red';
-        } else if (!t2Clear) {
-          s2 = 'yellow';
         }
 
         return {
@@ -742,45 +958,24 @@
         };
       }
 
-      // ─── STATUS PILL RENDERER ─────────────────────────────────────────────
       function setConnectionStatus(status) {
         appState.connStatus = status;
-        el.statusText.textContent = status;
-
-        const styles = {
-          'DISCONNECTED': {
-            pill: 'bg-[#21262d] border-[#30363d] text-[#8b949e]',
-            dot: 'bg-[#8b949e]'
-          },
-          'CONNECTING': {
-            pill: 'bg-[#d29922]/15 border-[#d29922]/40 text-[#e3b341]',
-            dot: 'bg-[#d29922] animate-pulse'
-          },
-          'LIVE': {
-            pill: 'bg-[#238636]/20 border-[#238636]/50 text-[#3fb950]',
-            dot: 'bg-[#3fb950] animate-pulse'
-          },
-          'DEMO MODE': {
-            pill: 'bg-[#1f6feb]/20 border-[#1f6feb]/50 text-[#58a6ff]',
-            dot: 'bg-[#58a6ff] animate-pulse'
-          },
-          'WATCHDOG TIMEOUT': {
-            pill: 'bg-[#da3633]/20 border-[#da3633]/50 text-[#ff7b72]',
-            dot: 'bg-[#da3633] animate-ping'
-          }
+        el.statusPill.textContent = status;
+        const map = {
+          'OFFLINE':    'status-tag-dark',
+          'CONNECTING': 'status-tag-dark status-conn',
+          'ONLINE':     'status-tag-dark status-online',
+          'SIMULATION': 'status-tag-dark status-sim',
+          'TIMEOUT':    'status-tag-dark status-timeout',
         };
-
-        const s = styles[status] || styles['DISCONNECTED'];
-        el.statusPill.className = `inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-mono font-semibold border ${s.pill}`;
-        el.statusDot.className = `w-2 h-2 rounded-full ${s.dot}`;
+        el.statusPill.className = map[status] || 'status-tag-dark';
       }
 
-      // ─── MAIN UI RENDERER ─────────────────────────────────────────────────
       function renderDashboard() {
         const mask = appState.mask & 0xff;
         const isFailsafe = appState.demoMode
           ? Boolean(appState.remoteFailsafe)
-          : (!appState.linkLive || Boolean(appState.remoteFailsafe) || appState.connStatus === 'WATCHDOG TIMEOUT');
+          : (!appState.linkLive || Boolean(appState.remoteFailsafe) || appState.connStatus === 'TIMEOUT');
 
         const il = computeInterlocking(mask, isFailsafe);
         const s1Aspect = (!isFailsafe && appState.remoteS1) ? appState.remoteS1 : il.s1;
@@ -789,241 +984,190 @@
           ? (appState.remoteP1 === 'undetected' ? 'moving' : appState.remoteP1)
           : il.p1;
 
-        // 1. Telemetry Metrics Strip
         el.metricB0Hex.textContent = toHex8(mask);
         el.metricB0Bin.textContent = toBin8(mask);
-        el.board0FooterBadge.textContent = `${toHex8(mask)} \u2022 ${mask}`;
+        el.board0FooterBadge.textContent = `${toHex8(mask)} (${mask})`;
         el.metricSeq.textContent = appState.seq !== null ? `#${appState.seq}` : '--';
         el.metricSource.textContent = appState.demoMode
-          ? 'DEMO'
-          : (appState.connStatus === 'LIVE' ? 'MQTT WSS' : appState.connStatus);
+          ? 'SIMULATION'
+          : (appState.connStatus === 'ONLINE' ? 'MQTT WSS' : appState.connStatus);
 
         if (appState.simMask !== null && appState.hilMatch !== null) {
           el.metricHilStatus.textContent = appState.hilMatch ? 'MATCH' : 'MISMATCH';
-          el.metricHilStatus.className = `text-lg font-mono font-bold ${appState.hilMatch ? 'text-[#3fb950]' : 'text-[#ff7b72]'}`;
           el.metricHilDetail.textContent = `SIM ${toHex8(appState.simMask)} / HW ${toHex8(mask)}`;
-        } else if (appState.connStatus === 'LIVE') {
+        } else if (appState.connStatus === 'ONLINE') {
           el.metricHilStatus.textContent = 'DIRECT FIELD';
-          el.metricHilStatus.className = 'text-lg font-mono font-bold text-[#3fb950]';
           el.metricHilDetail.textContent = `HW ${toHex8(mask)}`;
         } else {
           el.metricHilStatus.textContent = 'WAITING';
-          el.metricHilStatus.className = 'text-lg font-mono font-bold text-[#8b949e]';
-          el.metricHilDetail.textContent = 'SIM -- / HW --';
+          el.metricHilDetail.textContent = 'HW --';
         }
 
         if (appState.lastReceivedMs) {
           el.metricTime.textContent = formatTime(new Date(appState.lastReceivedMs));
         }
 
-        // 2. Alert Banner
         if (!il.estopOk || !il.powerOk) {
           el.alertBanner.classList.remove('hidden');
           if (!il.estopOk && !il.powerOk) {
-            el.alertBannerText.textContent = 'CRITICAL FAULT: EMERGENCY STOP PRESSED (IN2) & FIELD POWER FAILED (IN1) — ALL SIGNALS FORCED RED';
+            el.alertBannerText.textContent = 'FAULT: EMERGENCY STOP PRESSED (IN2) & FIELD POWER FAILED (IN1) — ALL SIGNALS RED';
           } else if (!il.estopOk) {
-            el.alertBannerText.textContent = 'EMERGENCY STOP ACTIVE (IN2 NC OPEN) — TRAINS HALTED & ALL SIGNALS FORCED RED';
+            el.alertBannerText.textContent = 'EMERGENCY STOP ACTIVE (IN2 OPEN) — ALL SIGNALS RED';
           } else {
-            el.alertBannerText.textContent = 'FIELD POWER SUPPLY UNHEALTHY (IN1 LOW) — FAIL-SAFE SHUTDOWN ACTIVE';
+            el.alertBannerText.textContent = 'FIELD POWER SUPPLY FAILED (IN1 LOW) — ALL SIGNALS RED';
           }
-        } else if (appState.connStatus === 'WATCHDOG TIMEOUT') {
+        } else if (appState.connStatus === 'TIMEOUT') {
           el.alertBanner.classList.remove('hidden');
-          el.alertBannerText.textContent = 'WATCHDOG TIMEOUT (>5s) — LINK LOST, ALL SIGNALS FORCED RED';
+          el.alertBannerText.textContent = 'WATCHDOG TIMEOUT (>5s NO PACKET) — ALL SIGNALS RED';
         } else {
           el.alertBanner.classList.add('hidden');
         }
 
-        // 3. Board 0 Rows (IN8 down to IN1, Fail-Safe HIGH = 1)
+        // Board 0 table rows (T2 stays permanently grey / UNMONITORED)
         BOARD0_CHANNELS.forEach((def) => {
-          const high = Boolean((mask >> def.bit) & 1);
-          const dot = document.getElementById(`dot-bit-${def.bit}`);
+          const bitCell = document.getElementById(`bit-cell-${def.bit}`);
           const badge = document.getElementById(`badge-bit-${def.bit}`);
-          if (!dot || !badge) return;
+          if (!bitCell || !badge) return;
+
+          if (def.type === 'unmonitored') {
+            bitCell.textContent = '—';
+            badge.textContent = 'UNMONITORED';
+            badge.className = 'tag tag-grey';
+            return;
+          }
+
+          const high = Boolean((mask >> def.bit) & 1);
+          bitCell.textContent = high ? '1' : '0';
 
           if (def.type === 'track') {
-            dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${high ? 'bg-[#238636]' : 'bg-[#da3633]'}`;
-            badge.textContent = high ? '1 \u2022 CLEAR' : '0 \u2022 OCCUPIED';
-            badge.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${
-              high
-                ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
-                : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
-            }`;
+            badge.textContent = high ? 'CLEAR' : 'OCCUPIED';
+            badge.className = `tag ${high ? 'tag-green' : 'tag-red'}`;
           } else if (def.type === 'point') {
-            dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${high ? 'bg-[#238636]' : 'bg-[#484f58]'}`;
-            badge.textContent = high ? '1 \u2022 CLOSED' : '0 \u2022 OPEN';
-            badge.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${
-              high
-                ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
-                : 'bg-[#21262d] text-[#8b949e] border-[#30363d]'
-            }`;
+            badge.textContent = high ? 'CLOSED' : 'OPEN';
+            badge.className = `tag ${high ? 'tag-green' : 'tag-grey'}`;
           } else if (def.type === 'estop') {
-            dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${high ? 'bg-[#238636]' : 'bg-[#da3633]'}`;
-            badge.textContent = high ? '1 \u2022 OK / CLOSED' : '0 \u2022 PRESSED';
-            badge.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${
-              high
-                ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
-                : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
-            }`;
+            badge.textContent = high ? 'OK / CLOSED' : 'PRESSED';
+            badge.className = `tag ${high ? 'tag-green' : 'tag-red'}`;
           } else if (def.type === 'power') {
-            dot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${high ? 'bg-[#238636]' : 'bg-[#da3633]'}`;
-            badge.textContent = high ? '1 \u2022 OK' : '0 \u2022 FAILED';
-            badge.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${
-              high
-                ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
-                : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
-            }`;
+            badge.textContent = high ? 'OK' : 'FAILED';
+            badge.className = `tag ${high ? 'tag-green' : 'tag-red'}`;
           }
         });
 
-        // 4. Computed Point Proof (P1) & Right Card Outputs
-        const renderPointProof = (badgeEl, route) => {
-          if (route === 'fault') {
-            badgeEl.textContent = 'FAULT: BOTH HIGH';
-            badgeEl.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#da3633]/20 text-[#ff7b72] border border-[#da3633]/40';
-          } else if (route === 'moving') {
-            badgeEl.textContent = 'MOVING / UNDETECTED';
-            badgeEl.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#d29922]/20 text-[#e3b341] border border-[#d29922]/40';
-          } else if (route === 'normal') {
-            badgeEl.textContent = 'NORMAL CONFIRMED';
-            badgeEl.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#238636]/20 text-[#3fb950] border border-[#238636]/40';
-          } else {
-            badgeEl.textContent = 'REVERSE CONFIRMED';
-            badgeEl.className = 'text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#238636]/20 text-[#3fb950] border border-[#238636]/40';
-          }
-        };
-        renderPointProof(el.p1ProofBadge, p1Route);
+        // Outputs & diagnostics
+        if (p1Route === 'fault') {
+          el.p1ProofBadge.textContent = 'FAULT (BOTH HIGH)';
+          el.p1ProofBadge.className = 'tag tag-red';
+        } else if (p1Route === 'moving') {
+          el.p1ProofBadge.textContent = 'UNDETECTED';
+          el.p1ProofBadge.className = 'tag tag-amber';
+        } else if (p1Route === 'normal') {
+          el.p1ProofBadge.textContent = 'NORMAL CONFIRMED';
+          el.p1ProofBadge.className = 'tag tag-green';
+        } else {
+          el.p1ProofBadge.textContent = 'REVERSE CONFIRMED';
+          el.p1ProofBadge.className = 'tag tag-green';
+        }
 
-        const setSignalRow = (dotEl, badgeEl, aspect) => {
+        const setAspectBadge = (badgeEl, aspect) => {
           const map = {
-            red:    { dot: 'bg-[#da3633]', badge: 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40', text: 'RED' },
-            yellow: { dot: 'bg-[#d29922]', badge: 'bg-[#d29922]/20 text-[#e3b341] border-[#d29922]/40', text: 'YELLOW' },
-            green:  { dot: 'bg-[#238636]', badge: 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40', text: 'GREEN' },
-          }[aspect] || { dot: 'bg-[#da3633]', badge: 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40', text: 'RED' };
-          dotEl.className = `w-2.5 h-2.5 rounded-full shrink-0 ${map.dot}`;
+            red:    { cls: 'tag-red',   text: 'RED' },
+            yellow: { cls: 'tag-amber', text: 'YELLOW' },
+            green:  { cls: 'tag-green', text: 'GREEN' },
+          }[aspect] || { cls: 'tag-red', text: 'RED' };
           badgeEl.textContent = map.text;
-          badgeEl.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${map.badge}`;
+          badgeEl.className = `tag ${map.cls}`;
         };
-        setSignalRow(el.dotOutS1, el.badgeOutS1, s1Aspect);
-        setSignalRow(el.dotOutS2, el.badgeOutS2, s2Aspect);
+        setAspectBadge(el.badgeOutS1, s1Aspect);
+        setAspectBadge(el.badgeOutS2, s2Aspect);
 
         if (p1Route === 'normal') {
-          el.dotOutP1.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#238636]';
           el.badgeOutP1.textContent = 'NORMAL (ROUTE B)';
-          el.badgeOutP1.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#238636]/20 text-[#3fb950] border-[#238636]/40';
+          el.badgeOutP1.className = 'tag tag-green';
         } else if (p1Route === 'reverse') {
-          el.dotOutP1.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#1f6feb]';
           el.badgeOutP1.textContent = 'REVERSE (ROUTE C)';
-          el.badgeOutP1.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#1f6feb]/20 text-[#58a6ff] border-[#1f6feb]/40';
+          el.badgeOutP1.className = 'tag tag-blue';
         } else if (p1Route === 'fault') {
-          el.dotOutP1.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#da3633]';
           el.badgeOutP1.textContent = 'FAULT';
-          el.badgeOutP1.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+          el.badgeOutP1.className = 'tag tag-red';
         } else {
-          el.dotOutP1.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#d29922]';
           el.badgeOutP1.textContent = 'UNDETECTED';
-          el.badgeOutP1.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#d29922]/20 text-[#e3b341] border-[#d29922]/40';
+          el.badgeOutP1.className = 'tag tag-amber';
         }
 
         if (appState.simMask !== null && appState.hilMatch !== null) {
-          el.dotOutHil.className = `w-2.5 h-2.5 rounded-full shrink-0 ${appState.hilMatch ? 'bg-[#238636]' : 'bg-[#da3633]'}`;
-          el.badgeOutHil.textContent = appState.hilMatch ? 'MATCH' : 'MISMATCH';
-          el.badgeOutHil.className = `px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 ${
-            appState.hilMatch
-              ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
-              : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
-          }`;
-        } else if (appState.connStatus === 'LIVE') {
-          el.dotOutHil.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#238636]';
+          el.badgeOutHil.textContent = appState.hilMatch ? 'SIM MATCH' : 'MISMATCH';
+          el.badgeOutHil.className = `tag ${appState.hilMatch ? 'tag-green' : 'tag-red'}`;
+        } else if (appState.connStatus === 'ONLINE') {
           el.badgeOutHil.textContent = 'DIRECT FIELD';
-          el.badgeOutHil.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#238636]/20 text-[#3fb950] border-[#238636]/40';
+          el.badgeOutHil.className = 'tag tag-green';
         } else {
-          el.dotOutHil.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#8b949e]';
           el.badgeOutHil.textContent = 'IDLE';
-          el.badgeOutHil.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#21262d] text-[#8b949e] border-[#30363d]';
+          el.badgeOutHil.className = 'tag tag-grey';
         }
 
         if (appState.demoMode) {
-          el.dotOutWdg.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#1f6feb]';
-          el.badgeOutWdg.textContent = 'DEMO';
-          el.badgeOutWdg.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#1f6feb]/20 text-[#58a6ff] border-[#1f6feb]/40';
+          el.badgeOutWdg.textContent = 'SIMULATION';
+          el.badgeOutWdg.className = 'tag tag-blue';
         } else if (!isFailsafe && appState.linkLive) {
-          el.dotOutWdg.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#238636]';
-          el.badgeOutWdg.textContent = 'LIVE';
-          el.badgeOutWdg.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#238636]/20 text-[#3fb950] border-[#238636]/40';
+          el.badgeOutWdg.textContent = 'OK';
+          el.badgeOutWdg.className = 'tag tag-green';
         } else {
-          el.dotOutWdg.className = 'w-2.5 h-2.5 rounded-full shrink-0 bg-[#da3633]';
-          el.badgeOutWdg.textContent = 'STALE / TIMEOUT';
-          el.badgeOutWdg.className = 'px-2 py-0.5 rounded text-[11px] font-bold border shrink-0 bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+          el.badgeOutWdg.textContent = 'TIMEOUT / OFFLINE';
+          el.badgeOutWdg.className = 'tag tag-red';
         }
 
-        // Safety Summary Badges
-        el.estopSummaryBadge.textContent = il.estopOk ? 'OK / CLOSED' : 'FAULT / PRESSED';
-        el.estopSummaryBadge.className = `text-[11px] font-mono font-bold px-2 py-0.5 rounded border ${
-          il.estopOk ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40' : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
-        }`;
+        el.estopSummaryBadge.textContent = il.estopOk ? 'OK / CLOSED' : 'PRESSED';
+        el.estopSummaryBadge.style.color = il.estopOk ? '#166534' : '#991b1b';
 
-        el.powerSummaryBadge.textContent = il.powerOk ? 'OK / HEALTHY' : 'FAULT / FAILED';
-        el.powerSummaryBadge.className = `text-[11px] font-mono font-bold px-2 py-0.5 rounded border ${
-          il.powerOk ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40' : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
-        }`;
+        el.powerSummaryBadge.textContent = il.powerOk ? 'OK / HEALTHY' : 'FAILED';
+        el.powerSummaryBadge.style.color = il.powerOk ? '#166534' : '#991b1b';
 
-        // 5. Update SVG Track Sections (Fail-safe: !tClear means OCCUPIED)
-        const updateSection = (bgEl, barEl, lblEl, name, occ, compact = false) => {
-          bgEl.setAttribute('fill', occ ? '#2a0d0d' : '#0d2a13');
-          barEl.setAttribute('fill', occ ? '#da3633' : '#238636');
-          barEl.setAttribute('filter', occ ? 'url(#glow-red)' : 'url(#glow-green)');
-          lblEl.setAttribute('fill', occ ? '#ff7b72' : '#3fb950');
-          lblEl.textContent = compact
-            ? `${name}: ${occ ? 'OCCUPIED' : 'CLEAR'}`
-            : `${name} (${occ ? 'OCCUPIED' : 'CLEAR'})`;
+        // SVG Tracks (T2 is left permanently grey in the SVG markup)
+        const updateSection = (bgEl, barEl, lblEl, name, occ) => {
+          bgEl.setAttribute('fill', occ ? '#2d1215' : '#102a1a');
+          barEl.setAttribute('fill', occ ? '#dc2626' : '#16a34a');
+          lblEl.setAttribute('fill', occ ? '#f87171' : '#4ade80');
+          lblEl.textContent = `${name} (${occ ? 'OCCUPIED' : 'CLEAR'})`;
         };
-
         updateSection(el.bgT1, el.barT1, el.lblT1, 'T1 — TRACK A', !il.t1Clear);
-        updateSection(el.bgT2, el.barT2, el.lblT2, 'T2', !il.t2Clear, true);
         updateSection(el.bgT3, el.barT3, el.lblT3, 'T3 — BRANCH B', !il.t3Clear);
         updateSection(el.bgT4, el.barT4, el.lblT4, 'T4 — BRANCH C', !il.t4Clear);
 
-        // 6. Update SVG Turnout Blade (P1)
+        // SVG Turnout Blade (P1)
         if (p1Route === 'normal') {
-          el.p1Blade.setAttribute('d', 'M 365 113 L 435 113');
-          el.p1Blade.setAttribute('stroke', '#d29922');
+          el.p1Blade.setAttribute('d', 'M 365 108 L 435 108');
+          el.p1Blade.setAttribute('stroke', '#d97706');
           el.p1FaultIcon.classList.add('hidden');
           el.lblP1Route.textContent = 'P1: NORMAL (ROUTE B)';
-          el.lblP1Route.setAttribute('fill', '#d29922');
+          el.lblP1Route.setAttribute('fill', '#fbbf24');
         } else if (p1Route === 'reverse') {
-          el.p1Blade.setAttribute('d', 'M 365 97 C 402 97, 420 124, 442 152');
-          el.p1Blade.setAttribute('stroke', '#d29922');
+          el.p1Blade.setAttribute('d', 'M 365 92 C 402 92, 420 119, 442 145');
+          el.p1Blade.setAttribute('stroke', '#60a5fa');
           el.p1FaultIcon.classList.add('hidden');
           el.lblP1Route.textContent = 'P1: REVERSE (ROUTE C)';
-          el.lblP1Route.setAttribute('fill', '#58a6ff');
+          el.lblP1Route.setAttribute('fill', '#60a5fa');
         } else {
-          el.p1Blade.setAttribute('d', 'M 365 105 L 425 128');
-          el.p1Blade.setAttribute('stroke', '#da3633');
+          el.p1Blade.setAttribute('d', 'M 365 100 L 425 123');
+          el.p1Blade.setAttribute('stroke', '#dc2626');
           el.p1FaultIcon.classList.remove('hidden');
-          el.lblP1Route.textContent = p1Route === 'fault' ? 'P1: FAULT (BOTH HIGH)' : 'P1: MOVING / UNDETECTED';
-          el.lblP1Route.setAttribute('fill', '#ff7b72');
+          el.lblP1Route.textContent = p1Route === 'fault' ? 'P1: FAULT (BOTH HIGH)' : 'P1: UNDETECTED';
+          el.lblP1Route.setAttribute('fill', '#f87171');
         }
 
-        // 7. Update SVG Signal Lamps (Computed locally or from ESP32 HIL)
+        // SVG Signal Lamps
         const setLamp = (lampEl, lit, hexColor) => {
-          lampEl.setAttribute('fill', lit ? hexColor : '#2d333b');
-          if (lit) {
-            lampEl.setAttribute('filter', 'url(#glow-lamp)');
-          } else {
-            lampEl.removeAttribute('filter');
-          }
+          lampEl.setAttribute('fill', lit ? hexColor : '#2d343e');
         };
+        setLamp(el.s1LampR, s1Aspect === 'red',    '#dc2626');
+        setLamp(el.s1LampY, s1Aspect === 'yellow', '#eab308');
+        setLamp(el.s1LampG, s1Aspect === 'green',  '#22c55e');
 
-        setLamp(el.s1LampR, s1Aspect === 'red',    '#da3633');
-        setLamp(el.s1LampY, s1Aspect === 'yellow', '#d29922');
-        setLamp(el.s1LampG, s1Aspect === 'green',  '#3fb950');
-
-        setLamp(el.s2LampR, s2Aspect === 'red',    '#da3633');
-        setLamp(el.s2LampY, s2Aspect === 'yellow', '#d29922');
-        setLamp(el.s2LampG, s2Aspect === 'green',  '#3fb950');
+        setLamp(el.s2LampR, s2Aspect === 'red',    '#dc2626');
+        setLamp(el.s2LampY, s2Aspect === 'yellow', '#eab308');
+        setLamp(el.s2LampG, s2Aspect === 'green',  '#22c55e');
       }
 
-      // ─── PACKET LOG RENDERER ──────────────────────────────────────────────
       function appendPacketLog(mask, seq, sourceTag, s1, s2, hilTag) {
         const now = new Date();
         const entry = {
@@ -1042,22 +1186,19 @@
           appState.packetLog.pop();
         }
 
-        el.packetLog.innerHTML = appState.packetLog
-          .map((item) => `
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-[#161b22] pb-1">
-              <span class="text-[#484f58]">[${item.time}]</span>
-              <span class="text-[#58a6ff]">${item.sourceTag}</span>
-              <span class="text-[#e6edf3]">seq=<span class="text-[#e3b341]">${item.seq}</span></span>
-              <span class="text-[#8b949e]">bits=<span class="text-[#3fb950]">${item.bitsStr}</span></span>
-              <span class="text-[#8b949e]">mask=<span class="text-[#e6edf3]">${item.hex}</span></span>
-              <span class="text-[#8b949e]">S1=<span class="text-[#e6edf3]">${item.s1}</span> S2=<span class="text-[#e6edf3]">${item.s2}</span></span>
-              ${item.hilTag ? `<span class="${item.hilTag === 'MATCH' ? 'text-[#3fb950]' : 'text-[#ff7b72]'} font-bold">${item.hilTag}</span>` : ''}
-            </div>
-          `)
-          .join('');
+        el.packetLog.innerHTML = appState.packetLog.map((item) => `
+          <div class="mqtt-log-row">
+            <span style="color:#6b7280;">[${escapeHtml(item.time)}]</span>
+            <span style="color:#1d4ed8;font-weight:600;">${escapeHtml(item.sourceTag)}</span>
+            <span>seq=<strong>${escapeHtml(item.seq)}</strong></span>
+            <span>bits=${escapeHtml(item.bitsStr)}</span>
+            <span>mask=${escapeHtml(item.hex)}</span>
+            <span>S1=${escapeHtml(item.s1)} S2=${escapeHtml(item.s2)}</span>
+            ${item.hilTag ? `<span style="font-weight:600;color:${item.hilTag === 'MATCH' ? '#166534' : '#991b1b'};">${escapeHtml(item.hilTag)}</span>` : ''}
+          </div>
+        `).join('');
       }
 
-      // ─── INCOMING PAYLOAD PARSER ──────────────────────────────────────────
       function handleIncomingPayload(rawString, sourceTag = 'MQTT', isDemo = false) {
         try {
           const data = JSON.parse(rawString);
@@ -1068,12 +1209,11 @@
           } else if (typeof data.bits === 'string' && /^[01]{8}$/.test(data.bits)) {
             nextMask = parseInt(data.bits, 2) & 0xff;
           } else {
-            return; // Unrecognized schema
+            return;
           }
 
           const incomingSeq = data.seq !== undefined ? Number(data.seq) : null;
 
-          // Stale-retained protection on live MQTT: ignore initial retained seq until seq advances
           if (!isDemo) {
             if (!appState.hasInitialSeq) {
               appState.hasInitialSeq = true;
@@ -1083,7 +1223,7 @@
               appState.lastSeq = incomingSeq;
               appState.linkLive = true;
               if (appState.mqttClient && appState.mqttClient.connected) {
-                setConnectionStatus('LIVE');
+                setConnectionStatus('ONLINE');
               }
             }
           } else {
@@ -1113,7 +1253,6 @@
         }
       }
 
-      // ─── MQTT CONNECTION MANAGEMENT ───────────────────────────────────────
       function disconnectMqtt() {
         if (appState.mqttClient) {
           try {
@@ -1128,19 +1267,17 @@
         appState.lastSeq = null;
         appState.linkLive = false;
         el.btnConnect.textContent = 'Connect';
-        el.btnConnect.className = 'px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#238636] hover:bg-[#2ea043] text-white transition-colors cursor-pointer';
+        el.btnConnect.className = 'btn btn-primary';
         el.brokerUrl.disabled = false;
         el.mqttTopic.disabled = false;
         if (!appState.demoMode) {
-          setConnectionStatus('DISCONNECTED');
+          setConnectionStatus('OFFLINE');
           renderDashboard();
         }
       }
 
       function connectMqtt() {
-        if (appState.demoMode) {
-          stopDemoMode();
-        }
+        if (appState.demoMode) stopDemoMode();
         const url = el.brokerUrl.value.trim();
         const topic = el.mqttTopic.value.trim();
         if (!url || !topic) return;
@@ -1148,12 +1285,12 @@
         disconnectMqtt();
         setConnectionStatus('CONNECTING');
         el.btnConnect.textContent = 'Disconnect';
-        el.btnConnect.className = 'px-3.5 py-1.5 rounded-md text-xs font-semibold bg-[#da3633] hover:bg-[#f85149] text-white transition-colors cursor-pointer';
+        el.btnConnect.className = 'btn btn-danger';
         el.brokerUrl.disabled = true;
         el.mqttTopic.disabled = true;
 
         try {
-          const clientId = 'railflags-ui-' + Math.random().toString(16).slice(2, 10);
+          const clientId = 'railway-ui-' + Math.random().toString(16).slice(2, 10);
           const client = mqtt.connect(url, {
             clientId,
             clean: true,
@@ -1170,9 +1307,7 @@
             appState.linkLive = false;
             setConnectionStatus('CONNECTING');
             client.subscribe(topic, (err) => {
-              if (err) {
-                console.error('MQTT subscribe error:', err);
-              }
+              if (err) console.error('MQTT subscribe error:', err);
             });
             renderDashboard();
           });
@@ -1197,7 +1332,7 @@
           client.on('close', () => {
             if (appState.mqttClient === client && !appState.demoMode) {
               appState.linkLive = false;
-              setConnectionStatus('DISCONNECTED');
+              setConnectionStatus('OFFLINE');
               renderDashboard();
             }
           });
@@ -1207,21 +1342,16 @@
         }
       }
 
-      // ─── DEMO MODE SIMULATOR (8-Channel Reversed Fail-Safe Masks) ─────────
-      // Bit layout: [7:T1_CLR, 6:T2_CLR, 5:T3_CLR, 4:T4_CLR, 3:P1_N, 2:P1_R, 1:ESTOP_OK, 0:PWR_OK]
+      // 8-channel simulation sequence (T2 stays unmonitored / grey in UI)
       const DEMO_SEQUENCE = [
-        0b11111011, // 0xFB: Idle clear, P1 Normal (Route B)
-        0b01111011, // 0x7B: Train enters T1
-        0b00111011, // 0x3B: Train spans T1 + T2 (S2 Yellow)
-        0b10011011, // 0x9B: Train spans T2 + T3 (S2 Red)
-        0b11011011, // 0xDB: Train on Branch B (S1 Yellow, S2 Red)
-        0b11110011, // 0xF3: P1 moving / undetected (S1 Red)
-        0b11110111, // 0xF7: P1 Reverse confirmed (Route C)
-        0b01110111, // 0x77: Train enters T1
-        0b00110111, // 0x37: Train spans T1 + T2
-        0b10100111, // 0xA7: Train diverges onto Branch C (T2 + T4)
-        0b11100111, // 0xE7: Train on Branch C (S1 Yellow, S2 Green)
-        0b11111011, // 0xFB: Clear & back to Normal
+        0b11111011, // Idle clear, P1 Normal (Route B)
+        0b01111011, // Train on T1
+        0b11011011, // Train on T3 Branch B (S1 Yellow, S2 Red)
+        0b11110011, // P1 undetected / moving (S1 Red)
+        0b11110111, // P1 Reverse (Route C)
+        0b01110111, // Train on T1
+        0b11100111, // Train on T4 Branch C (S1 Yellow, S2 Green)
+        0b11111011, // Back to Idle Normal
       ];
 
       function startDemoMode() {
@@ -1232,9 +1362,9 @@
         appState.remoteS2 = null;
         appState.remoteP1 = null;
         appState.remoteFailsafe = false;
-        setConnectionStatus('DEMO MODE');
-        el.btnDemo.textContent = 'Demo Mode: ON';
-        el.btnDemo.className = 'px-3 py-1.5 rounded-md text-xs font-semibold border border-[#1f6feb] bg-[#1f6feb]/20 text-[#58a6ff] transition-colors cursor-pointer';
+        setConnectionStatus('SIMULATION');
+        el.btnDemo.textContent = 'Simulate: ON';
+        el.btnDemo.className = 'btn btn-active';
 
         const tickDemo = () => {
           const mask = DEMO_SEQUENCE[appState.demoStep];
@@ -1245,7 +1375,7 @@
             seq: appState.demoSeq,
             sim_mask: mask,
             match: true,
-          }), 'DEMO', true);
+          }), 'SIM', true);
           appState.demoStep = (appState.demoStep + 1) % DEMO_SEQUENCE.length;
         };
 
@@ -1262,15 +1392,15 @@
           clearInterval(appState.demoTimer);
           appState.demoTimer = null;
         }
-        el.btnDemo.textContent = 'Demo Mode: OFF';
-        el.btnDemo.className = 'px-3 py-1.5 rounded-md text-xs font-semibold border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] text-[#e6edf3] transition-colors cursor-pointer';
+        el.btnDemo.textContent = 'Simulate: OFF';
+        el.btnDemo.className = 'btn';
         if (!appState.mqttClient) {
-          setConnectionStatus('DISCONNECTED');
+          setConnectionStatus('OFFLINE');
           renderDashboard();
         }
       }
 
-      // ─── WATCHDOG & AGE TICKER (500ms, 5 s Watchdog) ──────────────────────
+      // Watchdog & packet age ticker (500 ms)
       setInterval(() => {
         const now = Date.now();
         if (appState.lastReceivedMs) {
@@ -1283,93 +1413,48 @@
             ? (appState.lastReceivedMs || appState.connectedAtMs)
             : appState.connectedAtMs;
           if (refTime && (now - refTime) > WATCHDOG_TIMEOUT_MS) {
-            if (appState.linkLive || appState.connStatus !== 'WATCHDOG TIMEOUT') {
+            if (appState.linkLive || appState.connStatus !== 'TIMEOUT') {
               appState.linkLive = false;
-              setConnectionStatus('WATCHDOG TIMEOUT');
+              setConnectionStatus('TIMEOUT');
               renderDashboard();
             }
           }
         }
       }, 500);
 
-      // ─── EVENT LISTENERS ──────────────────────────────────────────────────
-      el.btnConnect.addEventListener('click', () => {
-        if (appState.mqttClient) {
-          disconnectMqtt();
-        } else {
-          connectMqtt();
-        }
-      });
-
-      el.btnDemo.addEventListener('click', () => {
-        if (appState.demoMode) {
-          stopDemoMode();
-        } else {
-          startDemoMode();
-        }
-      });
-
-      el.btnClearLog.addEventListener('click', () => {
-        appState.packetLog = [];
-        el.packetLog.innerHTML = '<div class="text-[#484f58] italic">Log cleared.</div>';
-      });
-
       // ─── FIREBASE REALTIME DATABASE VIEWER ────────────────────────────────
-      const fbState = {
-        autoRefresh: true,
-        timer: null,
-        loading: false,
-        historyRows: [],
-      };
-
       function getFirebaseBaseUrl() {
         return el.fbDbUrl.value.trim().replace(/\/+$/, '');
       }
 
       function setFirebaseStatus(text, tone) {
-        const tones = {
-          green:  'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40',
-          yellow: 'bg-[#d29922]/20 text-[#e3b341] border-[#d29922]/40',
-          red:    'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40',
-          gray:   'bg-[#21262d] text-[#8b949e] border-[#30363d]',
+        const map = {
+          green:  'tag-green',
+          yellow: 'tag-amber',
+          red:    'tag-red',
+          gray:   'tag-grey',
         };
         el.fbStatusBadge.textContent = text;
-        el.fbStatusBadge.className = `px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${tones[tone] || tones.gray}`;
+        el.fbStatusBadge.className = `tag ${map[tone] || 'tag-grey'}`;
       }
 
       function formatFirebaseTimestamp(ts) {
         const num = Number(ts);
-        if (!Number.isFinite(num) || num <= 1e12) {
-          return '--';
-        }
+        if (!Number.isFinite(num) || num <= 1e12) return '--';
         const d = new Date(num);
         const pad = (n) => String(n).padStart(2, '0');
         return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
       }
 
-      function escapeHtml(str) {
-        return String(str)
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;');
-      }
-
       function aspectPillHtml(label, aspect) {
         const key = String(aspect || 'red').toLowerCase();
-        const cls = {
-          green:  'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40',
-          yellow: 'bg-[#d29922]/20 text-[#e3b341] border-[#d29922]/40',
-          red:    'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40',
-        }[key] || 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
-        return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${cls}">${escapeHtml(label)}:${escapeHtml(key.toUpperCase())}</span>`;
+        const cls = { green: 'tag-green', yellow: 'tag-amber', red: 'tag-red' }[key] || 'tag-red';
+        return `<span class="tag ${cls}">${escapeHtml(label)}:${escapeHtml(key.toUpperCase())}</span>`;
       }
 
       function trackPillHtml(name, clear) {
-        const cls = clear
-          ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
-          : 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
-        return `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${cls}" title="${clear ? 'CLEAR' : 'OCCUPIED'}">${escapeHtml(name)}</span>`;
+        const cls = clear ? 'tag-green' : 'tag-red';
+        return `<span class="tag ${cls}" title="${clear ? 'CLEAR' : 'OCCUPIED'}">${escapeHtml(name)}</span>`;
       }
 
       function normalizeFirebaseRow(key, raw) {
@@ -1381,7 +1466,6 @@
         const out = rec.outputs && typeof rec.outputs === 'object' ? rec.outputs : {};
 
         const t1Clear = inp.t1_clear !== undefined ? Boolean(inp.t1_clear) : Boolean((mask >> 7) & 1);
-        const t2Clear = inp.t2_clear !== undefined ? Boolean(inp.t2_clear) : Boolean((mask >> 6) & 1);
         const t3Clear = inp.t3_clear !== undefined ? Boolean(inp.t3_clear) : Boolean((mask >> 5) & 1);
         const t4Clear = inp.t4_clear !== undefined ? Boolean(inp.t4_clear) : Boolean((mask >> 4) & 1);
         const p1Normal = inp.p1_normal !== undefined ? Boolean(inp.p1_normal) : Boolean((mask >> 3) & 1);
@@ -1398,7 +1482,7 @@
           mask,
           maskHex: toHex8(mask),
           bits: typeof rec.bits === 'string' ? rec.bits : toRawBits8(mask),
-          t1Clear, t2Clear, t3Clear, t4Clear,
+          t1Clear, t3Clear, t4Clear,
           p1Normal, p1Reverse, estopOk, powerOk,
           s1: typeof out.s1 === 'string' ? out.s1 : il.s1,
           s2: typeof out.s2 === 'string' ? out.s2 : il.s2,
@@ -1410,55 +1494,60 @@
         if (!liveData || typeof liveData !== 'object') {
           el.fbLiveTime.textContent = 'No live record yet';
           el.fbLiveMask.textContent = '--';
-          el.fbLiveOutputs.innerHTML = '<span class="text-[#484f58]">Waiting for ESP32 upload...</span>';
+          el.fbLiveOutputs.innerHTML = '<span style="color:#6b7280;">Waiting for ESP32 upload...</span>';
           return;
         }
         const row = normalizeFirebaseRow('live', liveData);
-        el.fbLiveTime.textContent = row.timeStr !== '--' ? row.timeStr : 'Saved (no server timestamp)';
+        el.fbLiveTime.textContent = row.timeStr !== '--' ? row.timeStr : 'Saved';
         el.fbLiveMask.textContent = `${row.maskHex} (${row.bits}) • seq #${row.seq}`;
         el.fbLiveOutputs.innerHTML = `
           ${aspectPillHtml('S1', row.s1)}
           ${aspectPillHtml('S2', row.s2)}
-          <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border bg-[#1f6feb]/20 text-[#58a6ff] border-[#1f6feb]/40">P1:${escapeHtml(row.p1.toUpperCase())}</span>
+          <span class="tag tag-blue">P1:${escapeHtml(row.p1.toUpperCase())}</span>
         `;
       }
 
       function renderFirebaseHistory(rows) {
         if (!rows.length) {
-          el.fbHistoryBody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-center text-[#8b949e] italic">No records in /railflags/history yet.</td></tr>';
+          el.fbHistoryBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#6b7280;padding:16px;">No records in /railway/history yet.</td></tr>';
           return;
         }
 
         el.fbHistoryBody.innerHTML = rows.map((r) => {
           const p1Text = String(r.p1 || 'undetected').toUpperCase();
           const p1Cls = r.p1 === 'fault'
-            ? 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40'
-            : (r.p1 === 'normal' || r.p1 === 'reverse'
-              ? 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40'
-              : 'bg-[#d29922]/20 text-[#e3b341] border-[#d29922]/40');
+            ? 'tag-red'
+            : (r.p1 === 'normal' || r.p1 === 'reverse' ? 'tag-green' : 'tag-amber');
 
           let safetyText = 'OK';
-          let safetyCls = 'bg-[#238636]/20 text-[#3fb950] border-[#238636]/40';
+          let safetyCls = 'tag-green';
           if (!r.estopOk && !r.powerOk) {
             safetyText = 'E-STOP + PWR';
-            safetyCls = 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+            safetyCls = 'tag-red';
           } else if (!r.estopOk) {
             safetyText = 'E-STOP';
-            safetyCls = 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+            safetyCls = 'tag-red';
           } else if (!r.powerOk) {
             safetyText = 'PWR FAULT';
-            safetyCls = 'bg-[#da3633]/20 text-[#ff7b72] border-[#da3633]/40';
+            safetyCls = 'tag-red';
           }
 
           return `
-            <tr class="hover:bg-[#161b22]/60">
-              <td class="px-3 py-2 text-[#e6edf3] whitespace-nowrap">${escapeHtml(r.timeStr)}</td>
-              <td class="px-3 py-2 text-[#e3b341] whitespace-nowrap">#${escapeHtml(r.seq)}</td>
-              <td class="px-3 py-2 whitespace-nowrap"><span class="text-[#58a6ff] font-semibold">${escapeHtml(r.maskHex)}</span> <span class="text-[#8b949e]">${escapeHtml(r.bits)}</span></td>
-              <td class="px-3 py-2 whitespace-nowrap"><div class="inline-flex items-center gap-1">${trackPillHtml('T1', r.t1Clear)}${trackPillHtml('T2', r.t2Clear)}${trackPillHtml('T3', r.t3Clear)}${trackPillHtml('T4', r.t4Clear)}</div></td>
-              <td class="px-3 py-2 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${p1Cls}">${escapeHtml(p1Text)}</span></td>
-              <td class="px-3 py-2 whitespace-nowrap"><div class="inline-flex items-center gap-1">${aspectPillHtml('S1', r.s1)}${aspectPillHtml('S2', r.s2)}</div></td>
-              <td class="px-3 py-2 whitespace-nowrap"><span class="px-1.5 py-0.5 rounded text-[10px] font-bold border ${safetyCls}">${escapeHtml(safetyText)}</span></td>
+            <tr>
+              <td class="mono" style="white-space:nowrap;">${escapeHtml(r.timeStr)}</td>
+              <td class="mono" style="white-space:nowrap;">#${escapeHtml(r.seq)}</td>
+              <td class="mono" style="white-space:nowrap;"><strong>${escapeHtml(r.maskHex)}</strong> <span style="color:#6b7280;">${escapeHtml(r.bits)}</span></td>
+              <td style="white-space:nowrap;">
+                <span class="chip-group">
+                  ${trackPillHtml('T1', r.t1Clear)}
+                  <span class="tag tag-grey" title="Unmonitored">T2</span>
+                  ${trackPillHtml('T3', r.t3Clear)}
+                  ${trackPillHtml('T4', r.t4Clear)}
+                </span>
+              </td>
+              <td style="white-space:nowrap;"><span class="tag ${p1Cls}">${escapeHtml(p1Text)}</span></td>
+              <td style="white-space:nowrap;"><span class="chip-group">${aspectPillHtml('S1', r.s1)}${aspectPillHtml('S2', r.s2)}</span></td>
+              <td style="white-space:nowrap;"><span class="tag ${safetyCls}">${escapeHtml(safetyText)}</span></td>
             </tr>
           `;
         }).join('');
@@ -1469,7 +1558,7 @@
         const baseUrl = getFirebaseBaseUrl();
         if (!baseUrl) {
           setFirebaseStatus('NO URL', 'red');
-          el.fbHistoryBody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-center text-[#ff7b72]">Enter a valid Firebase Realtime Database URL above.</td></tr>';
+          el.fbHistoryBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#991b1b;padding:16px;">Enter a Firebase Realtime Database URL in Connection Settings.</td></tr>';
           return;
         }
 
@@ -1478,14 +1567,14 @@
 
         try {
           const [liveRes, histRes] = await Promise.all([
-            fetch(`${baseUrl}/railflags/live.json`, { cache: 'no-store' }),
-            fetch(`${baseUrl}/railflags/history.json?orderBy=%22$key%22&limitToLast=30`, { cache: 'no-store' }),
+            fetch(`${baseUrl}/railway/live.json`, { cache: 'no-store' }),
+            fetch(`${baseUrl}/railway/history.json?orderBy=%22$key%22&limitToLast=30`, { cache: 'no-store' }),
           ]);
 
           if (liveRes.status === 401 || liveRes.status === 403 || histRes.status === 401 || histRes.status === 403) {
             setFirebaseStatus('ACCESS DENIED', 'red');
             el.fbCountLabel.textContent = '0 records';
-            el.fbHistoryBody.innerHTML = '<tr><td colspan="7" class="px-3 py-4 text-center text-[#ff7b72]">Firebase denied access (401/403) &mdash; check Realtime Database Rules in Firebase Console.</td></tr>';
+            el.fbHistoryBody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:#991b1b;padding:16px;">Firebase denied access (401/403) — check Realtime Database Rules in Firebase Console.</td></tr>';
             return;
           }
 
@@ -1507,7 +1596,7 @@
         } catch (err) {
           console.error('Firebase fetch failed:', err);
           setFirebaseStatus('ERROR', 'red');
-          el.fbHistoryBody.innerHTML = `<tr><td colspan="7" class="px-3 py-4 text-center text-[#ff7b72]">Failed to reach Firebase: ${escapeHtml(err.message || err)}</td></tr>`;
+          el.fbHistoryBody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:#991b1b;padding:16px;">Failed to reach Firebase: ${escapeHtml(err.message || err)}</td></tr>`;
         } finally {
           fbState.loading = false;
         }
@@ -1517,26 +1606,25 @@
         if (!fbState.historyRows.length) return;
         const headers = [
           'timestamp', 'seq', 'mask_hex', 'bits',
-          't1_clear', 't2_clear', 't3_clear', 't4_clear',
+          't1_clear', 't3_clear', 't4_clear',
           'p1_normal', 'p1_reverse', 'estop_ok', 'power_ok',
           's1', 's2', 'p1',
         ];
         const csvLines = [headers.join(',')];
         fbState.historyRows.forEach((r) => {
-          const vals = [
+          csvLines.push([
             `"${String(r.timeStr).replace(/"/g, '""')}"`,
             r.seq, r.maskHex, r.bits,
-            r.t1Clear, r.t2Clear, r.t3Clear, r.t4Clear,
+            r.t1Clear, r.t3Clear, r.t4Clear,
             r.p1Normal, r.p1Reverse, r.estopOk, r.powerOk,
             r.s1, r.s2, r.p1,
-          ];
-          csvLines.push(vals.join(','));
+          ].join(','));
         });
         const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'railflags_firebase_history.csv';
+        a.download = 'interlocking_history.csv';
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -1546,8 +1634,8 @@
       function startFirebaseAutoRefresh() {
         stopFirebaseAutoRefresh();
         fbState.autoRefresh = true;
-        el.btnFbAuto.textContent = 'Auto: ON';
-        el.btnFbAuto.className = 'px-2.5 py-1 rounded text-[11px] font-mono font-semibold border border-[#238636]/50 bg-[#238636]/20 text-[#3fb950] transition-colors cursor-pointer';
+        el.btnFbAuto.textContent = 'Auto (3s): ON';
+        el.btnFbAuto.className = 'btn btn-light btn-light-active';
         fbState.timer = setInterval(fetchFirebaseData, 3000);
       }
 
@@ -1557,27 +1645,57 @@
           clearInterval(fbState.timer);
           fbState.timer = null;
         }
-        el.btnFbAuto.textContent = 'Auto: OFF';
-        el.btnFbAuto.className = 'px-2.5 py-1 rounded text-[11px] font-mono font-semibold border border-[#30363d] bg-[#21262d] hover:bg-[#30363d] text-[#8b949e] transition-colors cursor-pointer';
+        el.btnFbAuto.textContent = 'Auto (3s): OFF';
+        el.btnFbAuto.className = 'btn btn-light';
       }
+
+      function switchLogTab(tab) {
+        const showFb = tab === 'firebase';
+        el.tabFirebase.classList.toggle('active', showFb);
+        el.tabMqtt.classList.toggle('active', !showFb);
+        el.viewFirebase.classList.toggle('hidden', !showFb);
+        el.viewMqtt.classList.toggle('hidden', showFb);
+        el.fbControls.classList.toggle('hidden', !showFb);
+        el.mqttControls.classList.toggle('hidden', showFb);
+      }
+
+      // Event listeners
+      el.btnConnect.addEventListener('click', () => {
+        if (appState.mqttClient) disconnectMqtt();
+        else connectMqtt();
+      });
+
+      el.btnDemo.addEventListener('click', () => {
+        if (appState.demoMode) stopDemoMode();
+        else startDemoMode();
+      });
+
+      el.btnToggleSettings.addEventListener('click', () => {
+        el.settingsDrawer.classList.toggle('hidden');
+      });
+
+      el.tabFirebase.addEventListener('click', () => switchLogTab('firebase'));
+      el.tabMqtt.addEventListener('click', () => switchLogTab('mqtt'));
+
+      el.btnClearLog.addEventListener('click', () => {
+        appState.packetLog = [];
+        el.packetLog.innerHTML = '<div style="color:#6b7280;">Log cleared.</div>';
+      });
 
       el.btnFbRefresh.addEventListener('click', fetchFirebaseData);
       el.btnFbAuto.addEventListener('click', () => {
-        if (fbState.autoRefresh) {
-          stopFirebaseAutoRefresh();
-        } else {
+        if (fbState.autoRefresh) stopFirebaseAutoRefresh();
+        else {
           fetchFirebaseData();
           startFirebaseAutoRefresh();
         }
       });
       el.btnFbCsv.addEventListener('click', exportFirebaseCsv);
       el.fbDbUrl.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          fetchFirebaseData();
-        }
+        if (e.key === 'Enter') fetchFirebaseData();
       });
 
-      // ─── BOOTSTRAP ────────────────────────────────────────────────────────
+      // Bootstrap
       initSleepers();
       initBoardRows();
       renderDashboard();

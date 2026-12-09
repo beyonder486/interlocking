@@ -4,17 +4,18 @@
 #include <HTTPClient.h>
 #include <PubSubClient.h>
 #include <ArduinoJson.h>
+#include <LiquidCrystal.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
 
 // ─── USER CONFIGURATION ──────────────────────────────────────────────────────
-constexpr char WIFI_SSID[] = "LSH_New_403";
-constexpr char WIFI_PASS[] = "14545818";
+constexpr char WIFI_SSID[] = "iPhone";
+constexpr char WIFI_PASS[] = "12345678";
 
 constexpr char MQTT_BROKER[] = "broker.hivemq.com";
 constexpr uint16_t MQTT_PORT = 1883;
-constexpr char TOPIC_HW_OUT[] = "railflags/kuet_demo/inputs";
+constexpr char TOPIC_HW_OUT[] = "railway/kuet_demo/inputs";
 
 constexpr unsigned long HEARTBEAT_MS   = 500;
 constexpr unsigned long MIN_PUBLISH_MS = 100;
@@ -26,15 +27,17 @@ constexpr bool INVERT_IN8 = false;
 // Temporary bench overrides for unconnected channels (set false once wired).
 constexpr bool ASSUME_POWER_OK = true;  // Forces IN1 (bit 0) HIGH
 constexpr bool ASSUME_ESTOP_OK = true;  // Forces IN2 (bit 1) HIGH
+constexpr bool ASSUME_T2_CLEAR = true;  // Forces IN7 (bit 6) HIGH
+constexpr bool DERIVE_P1_REV_FROM_NORM = true; // Sets IN3 (bit 2) = !IN4 (bit 3) when P1 Reverse has no separate relay
 
 // ─── FIREBASE STORAGE CONFIGURATION (DATA LOGGING ONLY) ─────────────────────
 constexpr bool FIREBASE_ENABLED = true;
 // Paste your Firebase Realtime Database URL (no trailing slash), e.g.:
-// "https://railflags-demo-default-rtdb.firebaseio.com"
+// "https://railway-demo-default-rtdb.firebaseio.com"
 constexpr char FIREBASE_DB_URL[] = "https://railway-24a7d-default-rtdb.asia-southeast1.firebasedatabase.app";
 // Optional: leave "" if using Test Mode rules, or paste your Database Secret / auth token
 constexpr char FIREBASE_AUTH[] = "";
-constexpr bool FIREBASE_LOG_HISTORY = true; // Append every state change to /railflags/history
+constexpr bool FIREBASE_LOG_HISTORY = true; // Append every state change to /railway/history
 constexpr unsigned long MIN_FIREBASE_ENQUEUE_MS = 200;
 
 // ─── BOARD 0 BUS PINS (74HC138 + 74HC165) ────────────────────────────────────
@@ -44,9 +47,24 @@ constexpr uint8_t PIN_138_A2  = 13;
 constexpr uint8_t PIN_165_CLK = 14;
 constexpr uint8_t PIN_165_QH  = 27;
 
+// ─── 16x2 PARALLEL LCD PINS (4-BIT MODE, RW TIED TO GND) ────────────────────
+constexpr uint8_t PIN_LCD_RS = 16;  // RX2 -> LCD Pin 4
+constexpr uint8_t PIN_LCD_E  = 17;  // TX2 -> LCD Pin 6
+constexpr uint8_t PIN_LCD_D4 = 18;  // D18 -> LCD Pin 11
+constexpr uint8_t PIN_LCD_D5 = 19;  // D19 -> LCD Pin 12
+constexpr uint8_t PIN_LCD_D6 = 21;  // D21 -> LCD Pin 13
+constexpr uint8_t PIN_LCD_D7 = 22;  // D22 -> LCD Pin 14
+constexpr uint8_t LCD_COLS   = 16;
+constexpr uint8_t LCD_ROWS   = 2;
+constexpr unsigned long LCD_REINIT_MS = 5000;
+
 // ─── GLOBAL STATE ────────────────────────────────────────────────────────────
 WiFiClient wifiClient;
 PubSubClient mqttClient(wifiClient);
+LiquidCrystal lcd(PIN_LCD_RS, PIN_LCD_E, PIN_LCD_D4, PIN_LCD_D5, PIN_LCD_D6, PIN_LCD_D7);
+uint8_t lastLcdMask = 0xFF;
+bool hasDrawnLcdOnce = false;
+unsigned long lastLcdReinitMs = 0;
 
 uint8_t hwMask              = 0x00;
 uint8_t lastPublishedHwMask = 0xFF;
@@ -130,6 +148,16 @@ uint8_t readBoard0Debounced(uint8_t previousMask) {
     if (ASSUME_ESTOP_OK) {
         result |= (1U << 1);
     }
+    if (ASSUME_T2_CLEAR) {
+        result |= (1U << 6);
+    }
+    if (DERIVE_P1_REV_FROM_NORM) {
+        if ((result & (1U << 3)) != 0) {
+            result &= ~(1U << 2);  // IN4 HIGH (Normal) -> IN3 LOW
+        } else {
+            result |= (1U << 2);   // IN4 LOW -> IN3 HIGH (Reverse)
+        }
+    }
     return result;
 }
 
@@ -209,7 +237,7 @@ void ensureMqtt() {
     }
     lastMqttAttemptMs = now;
 
-    String clientId = "railflags-esp32-";
+    String clientId = "railway-esp32-";
     clientId += String(static_cast<uint32_t>(ESP.getEfuseMac() & 0xFFFF), HEX);
 
     Serial.print("Connecting MQTT: ");
@@ -384,7 +412,7 @@ void firebaseTask(void * /*pvParameters*/) {
         http.setTimeout(5000);
 
         int liveCode = -1;
-        if (http.begin(client, buildFirebaseUrl("/railflags/live"))) {
+        if (http.begin(client, buildFirebaseUrl("/railway/live"))) {
             http.addHeader("Content-Type", "application/json");
             liveCode = http.PUT(payload);
             http.end();
@@ -393,7 +421,7 @@ void firebaseTask(void * /*pvParameters*/) {
         int histCode = 0;
         if (FIREBASE_LOG_HISTORY) {
             histCode = -1;
-            if (http.begin(client, buildFirebaseUrl("/railflags/history"))) {
+            if (http.begin(client, buildFirebaseUrl("/railway/history"))) {
                 http.addHeader("Content-Type", "application/json");
                 histCode = http.POST(payload);
                 http.end();
@@ -408,6 +436,55 @@ void firebaseTask(void * /*pvParameters*/) {
             Serial.printf("Firebase saved (0x%02X) live=%d\n", rec.mask, liveCode);
         }
     }
+}
+
+void updateLcd(bool force = false) {
+    const unsigned long now = millis();
+    if (!force && hasDrawnLcdOnce && (now - lastLcdReinitMs >= LCD_REINIT_MS)) {
+        lcd.begin(LCD_COLS, LCD_ROWS);
+        lastLcdReinitMs = now;
+        force = true;
+    }
+
+    if (!force && hasDrawnLcdOnce && hwMask == lastLcdMask) {
+        return;
+    }
+
+    char hwBits[9];
+    formatBinary8(hwMask, hwBits);
+
+    char line0[17];
+    snprintf(line0, sizeof(line0), "IN8..1: %-8.8s", hwBits);
+
+    const bool t1Clear = (hwMask & (1U << 7)) != 0;
+    const bool t3Clear = (hwMask & (1U << 5)) != 0;
+    const bool t4Clear = (hwMask & (1U << 4)) != 0;
+    const bool estopOk = (hwMask & (1U << 1)) != 0;
+    const bool powerOk = (hwMask & (1U << 0)) != 0;
+
+    char line1[17];
+    if (!estopOk && !powerOk) {
+        snprintf(line1, sizeof(line1), "FAULT:ESTOP+PWR ");
+    } else if (!estopOk) {
+        snprintf(line1, sizeof(line1), "FAULT: E-STOP!  ");
+    } else if (!powerOk) {
+        snprintf(line1, sizeof(line1), "FAULT: PWR FAIL ");
+    } else {
+        snprintf(
+            line1, sizeof(line1), "T1%c T2- T3%c T4%c ",
+            t1Clear ? 'C' : 'O',
+            t3Clear ? 'C' : 'O',
+            t4Clear ? 'C' : 'O'
+        );
+    }
+
+    lcd.setCursor(0, 0);
+    lcd.print(line0);
+    lcd.setCursor(0, 1);
+    lcd.print(line1);
+
+    lastLcdMask = hwMask;
+    hasDrawnLcdOnce = true;
 }
 
 // ─── ARDUINO LIFECYCLE ───────────────────────────────────────────────────────
@@ -427,11 +504,17 @@ void setup() {
 
     hwMask = readBoard0Debounced(0x00);
 
+    delay(100);
+    lcd.begin(LCD_COLS, LCD_ROWS);
+    lcd.clear();
+    updateLcd(true);
+    lastLcdReinitMs = millis();
+
     mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
     mqttClient.setBufferSize(512);
     mqttClient.setKeepAlive(30);
 
-    Serial.println("RailFlags ESP32 Direct Field Mode Ready.");
+    Serial.println("Railway Interlocking ESP32 Direct Field Mode Ready.");
     ensureWifi();
 
     if (isFirebaseConfigured()) {
@@ -458,5 +541,6 @@ void loop() {
 
     publishHardwareState();
     enqueueFirebaseIfChanged();
+    updateLcd();
     delay(2);
 }
